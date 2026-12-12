@@ -1,0 +1,2681 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#000000" />
+  <title>TideLog v1.7 // Nothing OS Marine Telemetry</title>
+
+  <!-- Inline SVG App Icon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23000000'/%3E%3Ccircle cx='22' cy='16' r='2.5' fill='%23FFD600'/%3E%3Ccircle cx='32' cy='16' r='2.5' fill='%23ffffff'/%3E%3Ccircle cx='42' cy='16' r='2.5' fill='%23666666'/%3E%3Cpath d='M10 38 Q21 22 32 38 T54 38' fill='none' stroke='%23FFD600' stroke-width='4' stroke-linecap='round' stroke-dasharray='2 6'/%3E%3C/svg%3E" />
+
+  <!-- Fonts: JetBrains Mono + Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet 1.9.4 CSS (3-CDN Auto Fallback) -->
+  <link id="leafletCss" rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    onerror="if(!this.dataset.fb){this.dataset.fb='1';this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';}else if(this.dataset.fb==='1'){this.dataset.fb='2';this.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';}" />
+
+  <style>
+    :root {
+      --bg-void: #000000;
+      --bg-panel: #0e0e0e;
+      --bg-surface: rgba(16, 16, 16, 0.95);
+      --border-line: #2a2a2a;
+      --text-primary: #ffffff;
+      --text-muted: #9e9e9e;
+      --accent: #FFD600;
+      --danger: #ef4444;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-void);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    .font-dot {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    .font-mono-num {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =================================================================
+       OPENING ANIMATION (2-Layer Fail-Safe: JS 1.8s + CSS 3.5s)
+       ================================================================= */
+    #splashScreen {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background-color: #000000;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.15) 1px, transparent 1px);
+      background-size: 14px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: pointer;
+      transition: opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.45s ease;
+      animation: splashCssSafety 0.5s ease 3.5s forwards;
+    }
+    #splashScreen.splash-hide {
+      opacity: 0 !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+    @keyframes splashCssSafety {
+      to { opacity: 0; visibility: hidden; pointer-events: none; }
+    }
+
+    .splash-wave-path {
+      stroke-dasharray: 320;
+      stroke-dashoffset: 320;
+      animation: drawTideWave 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes drawTideWave {
+      to { stroke-dashoffset: 0; }
+    }
+
+    .splash-progress-fill {
+      width: 0%;
+      animation: fillProgress 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes fillProgress {
+      0% { width: 10%; }
+      55% { width: 72%; }
+      100% { width: 100%; }
+    }
+
+    .dot-pulse {
+      animation: dotBlink 0.9s infinite alternate;
+    }
+    @keyframes dotBlink {
+      from { opacity: 0.3; transform: scale(0.85); }
+      to { opacity: 1; transform: scale(1.12); }
+    }
+
+    /* FULLSCREEN MAP CONTAINER (100dvh guaranteed) */
+    #map {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      z-index: 1;
+      background: #0a0a0a;
+    }
+
+    /* Nothing OS Pill Controls */
+    .n-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      border-radius: 9999px;
+      border: 1px solid var(--border-line);
+      background: #141414;
+      color: var(--text-primary);
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.14s, border-color 0.14s, color 0.14s, transform 0.1s;
+      white-space: nowrap;
+    }
+    .n-pill:active { transform: scale(0.96); }
+    .n-pill.active, .n-pill-cta {
+      background: var(--accent);
+      color: #000000;
+      border-color: var(--accent);
+      font-weight: 800;
+    }
+    .n-pill-danger {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.55);
+    }
+
+    /* Classic 3-Tier Fixed Top Header */
+    .top-hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 1100;
+      padding: max(8px, env(safe-area-inset-top)) 8px 0 8px;
+      pointer-events: none;
+    }
+    .top-hud-inner {
+      pointer-events: auto;
+      background: rgba(12, 12, 12, 0.94);
+      border: 1px solid var(--border-line);
+      border-radius: 16px;
+      padding: 8px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.72);
+    }
+
+    /* Floating Draggable Windows */
+    .tl-window {
+      position: fixed;
+      z-index: 1200;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-line);
+      border-radius: 16px;
+      box-shadow: 0 22px 50px rgba(0, 0, 0, 0.82);
+      backdrop-filter: blur(14px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      max-width: calc(100vw - 16px);
+      max-height: calc(100dvh - 24px);
+      pointer-events: auto;
+    }
+    .tl-window.hidden { display: none !important; }
+    .tl-window.minimized .tl-win-body { display: none !important; }
+
+    .tl-win-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--border-line);
+      background: #141414;
+      cursor: grab;
+      touch-action: none;
+      flex-shrink: 0;
+    }
+    .tl-win-header:active { cursor: grabbing; }
+    .tl-window.minimized .tl-win-header { border-bottom: none; }
+
+    .tl-drag-grip {
+      width: 14px;
+      height: 12px;
+      flex-shrink: 0;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.48) 1.3px, transparent 1.3px);
+      background-size: 5px 5px;
+    }
+
+    .tl-win-ctrl {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      border: 1px solid var(--border-line);
+      background: #0a0a0a;
+      color: var(--text-primary);
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .tl-win-ctrl:hover { border-color: var(--accent); color: var(--accent); }
+
+    .tl-win-body {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+      user-select: text;
+    }
+
+    /* Custom Leaflet Markers */
+    .tl-pin {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid #000000;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+    }
+    .tl-pin-salt { background: #FFD600; }
+    .tl-pin-fresh { background: #ffffff; }
+    .tl-pin-pack { background: #FFD600; border: 2px dashed #000000; }
+    .tl-pin-user { background: #FFD600; border: 2px solid #ffffff; box-shadow: 0 0 0 2px #000000; }
+
+    .tl-num-pin {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #000000;
+      color: #FFD600;
+      border: 2px solid #FFD600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 800;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.85);
+    }
+    .tl-cand-pin {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.94);
+      color: #FFD600;
+      border: 2px dashed #FFD600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    /* Toast */
+    #toastBox {
+      position: fixed;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1950;
+      background: #141414;
+      color: #ffffff;
+      border: 1px solid var(--accent);
+      border-radius: 9999px;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.78);
+      pointer-events: none;
+      max-width: 92vw;
+      text-align: center;
+    }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #333333; border-radius: 9999px; }
+  </style>
+</head>
+<body>
+
+  <!-- =================================================================
+       NOTHING OS OPENING ANIMATION (Tap anywhere to skip)
+       ================================================================= -->
+  <div id="splashScreen" role="button" aria-label="Skip Opening">
+    <div class="w-full max-w-[320px] flex flex-col items-center text-center space-y-5">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-[#FFD600] dot-pulse"></span>
+        <span class="w-2 h-2 rounded-full bg-white"></span>
+        <span class="w-2 h-2 rounded-full bg-zinc-600"></span>
+      </div>
+
+      <!-- Animated Yellow Tide Sine Wave SVG -->
+      <div class="w-60 h-20 rounded-2xl bg-[#0e0e0e] border border-[#2a2a2a] flex items-center justify-center p-3 shadow-2xl">
+        <svg viewBox="0 0 240 64" class="w-full h-full">
+          <line x1="8" y1="32" x2="232" y2="32" stroke="#2a2a2a" stroke-width="1" stroke-dasharray="3 3" />
+          <path class="splash-wave-path"
+            d="M 10 38 C 36 8, 62 8, 86 34 C 110 60, 136 60, 160 32 C 184 6, 208 12, 230 34"
+            fill="none" stroke="#FFD600" stroke-width="3.5" stroke-linecap="round" />
+          <circle cx="86" cy="34" r="3.5" fill="#ffffff" />
+          <circle cx="160" cy="32" r="3.5" fill="#FFD600" />
+        </svg>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="font-dot text-2xl sm:text-3xl font-extrabold text-white tracking-[0.26em]">TIDELOG</div>
+        <div class="inline-block font-mono-num text-[10px] px-2.5 py-0.5 rounded-full border border-[#FFD600]/60 bg-[#FFD600]/10 text-[#FFD600]">
+          v1.7 // MARINE TELEMETRY
+        </div>
+      </div>
+
+      <div class="w-full space-y-2">
+        <div id="splashStatusText" class="font-mono-num text-[10px] text-[#9e9e9e] tracking-wider">
+          INIT TIDE ENGINE...
+        </div>
+        <div class="w-full h-1.5 bg-[#141414] border border-[#2a2a2a] rounded-full overflow-hidden">
+          <div id="splashProgressBar" class="splash-progress-fill h-full bg-[#FFD600] rounded-full"></div>
+        </div>
+      </div>
+
+      <div class="font-mono-num text-[9px] text-zinc-500 tracking-widest">
+        TAP ANYWHERE TO SKIP
+      </div>
+    </div>
+  </div>
+
+  <!-- Runtime Error Notification Bar -->
+  <div id="errorBar" class="hidden fixed top-0 left-0 right-0 z-[2000] bg-red-950/95 border-b border-red-500 text-red-100 px-3 py-2 text-xs flex items-center justify-between gap-2">
+    <span id="errorBarText" class="truncate font-mono-num"></span>
+    <button id="errorBarClose" type="button" class="px-2 py-0.5 rounded bg-red-800 text-white text-[10px]">✕</button>
+  </div>
+
+  <!-- FULLSCREEN MAP -->
+  <div id="map"></div>
+
+  <!-- Map Tap Add-Spot Banner (Top under header) -->
+  <div id="addModeBanner" class="hidden fixed top-[134px] left-1/2 -translate-x-1/2 z-[1150] bg-[#FFD600] text-black px-3.5 py-2 rounded-full shadow-xl flex items-center gap-2 text-xs font-bold">
+    <span>📍 マップ上の登録したい場所をタップ</span>
+    <button id="cancelAddModeBtn" type="button" class="px-2 py-0.5 rounded-full bg-black text-[#FFD600] text-[10px]">中止</button>
+  </div>
+
+  <!-- =================================================================
+       CLASSIC 3-TIER NOTHING OS HEADER
+       ================================================================= -->
+  <header class="top-hud">
+    <div class="top-hud-inner space-y-1.5">
+      <!-- Row 1: Brand + Compact Actions -->
+      <div class="flex items-center justify-between gap-1.5">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="font-dot text-xs sm:text-sm font-extrabold text-white">TIDELOG</span>
+          <span class="w-2 h-2 rounded-full bg-[#FFD600] shrink-0"></span>
+          <span class="font-mono-num text-[9px] px-1.5 py-0.5 rounded border border-[#FFD600]/50 bg-[#FFD600]/10 text-[#FFD600]">v1.7</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0 overflow-x-auto">
+          <button id="openPortPackBtn" type="button" class="n-pill text-[10px] px-2 py-1 border-[#FFD600]/50 text-[#FFD600]">⚓ BI港パック</button>
+          <button id="hdrGpsBtn" type="button" class="n-pill text-[10px] px-2 py-1">◎ 現在地</button>
+          <button id="hdrAddSpotBtn" type="button" class="n-pill text-[10px] px-2 py-1">＋ 地点追加</button>
+          <button id="openSettingsBtn" type="button" class="n-pill text-[10px] px-2 py-1">DATA / 設定</button>
+        </div>
+      </div>
+
+      <!-- Row 2: Search Input (with clear) + Yellow CTA -->
+      <div class="flex items-center gap-1.5">
+        <div class="relative flex-1 min-w-0">
+          <input id="searchInput" type="search" placeholder="港名・釣り場・地名・緯度経度 (例: 豊浜 / 師崎 / 34.865, 136.968)"
+            class="w-full bg-[#141414] text-white text-xs pl-2.5 pr-7 py-1.5 rounded-xl border border-[#2a2a2a] outline-none focus:border-[#FFD600]" />
+          <button id="clearSearchInputBtn" type="button" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 text-zinc-200 text-[10px] flex items-center justify-center">✕</button>
+        </div>
+        <button id="mapSearchBtn" type="button" class="n-pill n-pill-cta text-[11px] px-3 py-1.5 shrink-0">地図検索</button>
+      </div>
+
+      <!-- Row 3: Filter Chips + Count + Map Layer Toggle -->
+      <div class="flex items-center justify-between gap-1.5 pt-0.5">
+        <div class="flex items-center gap-1 overflow-x-auto">
+          <button type="button" class="filter-pill n-pill active" data-filter="all">すべて</button>
+          <button type="button" class="filter-pill n-pill" data-filter="salt">ソルト</button>
+          <button type="button" class="filter-pill n-pill" data-filter="fresh">バス・淡水</button>
+          <button type="button" class="filter-pill n-pill" data-filter="user">MY SPOT</button>
+          <span id="spotCountBadge" class="font-mono-num text-[10px] text-[#9e9e9e] px-1.5 shrink-0">0件</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="cycleLayerBtn" type="button" class="n-pill text-[10px] px-2 py-1" title="地図レイヤー切替">🗺️ ダーク地図</button>
+          <button id="clearCandidatesBtn" type="button" class="hidden n-pill n-pill-danger text-[10px] px-2 py-1">✕ 候補クリア</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- =================================================================
+       WINDOW 1: SPOT DETAIL (8-Day Tide & Score SVG, 0-100m Depth SVG, Catches)
+       ================================================================= -->
+  <div id="detailWin" class="tl-window hidden w-[94vw] max-w-[404px]" data-win="detailWin">
+    <div class="tl-win-header" data-drag="detailWin">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="tl-drag-grip"></span>
+        <span id="detailBadge" class="text-[9px] font-dot px-1.5 py-0.5 rounded bg-[#FFD600] text-black font-bold shrink-0">SALT</span>
+        <span id="detailTitle" class="text-xs font-bold truncate">スポット詳細</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" class="tl-win-ctrl" data-reset="detailWin" title="位置リセット">⌖</button>
+        <button type="button" class="tl-win-ctrl" data-min="detailWin" title="折りたたみ">−</button>
+        <button type="button" class="tl-win-ctrl" data-close="detailWin" title="閉じる">✕</button>
+      </div>
+    </div>
+    <div class="tl-win-body" style="max-height: 74dvh;">
+      <div class="px-3 py-2 border-b border-[#2a2a2a] flex items-center justify-between gap-2 text-[11px] bg-[#0e0e0e] shrink-0">
+        <div class="min-w-0">
+          <div id="detailArea" class="text-[#9e9e9e] truncate"></div>
+          <div id="detailFish" class="text-[#FFD600] truncate text-[10px]"></div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="detailNearbyBtn" type="button" class="n-pill text-[10px] px-2 py-1">10km周辺</button>
+          <a id="detailGmapLink" href="#" target="_blank" rel="noopener" class="n-pill text-[10px] px-2 py-1">地図↗</a>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="grid grid-cols-3 border-b border-[#2a2a2a] text-[11px] font-bold shrink-0 bg-[#141414]">
+        <button type="button" class="detail-tab py-2 text-[#FFD600] border-b-2 border-[#FFD600]" data-tab="overview">潮汐・期待度</button>
+        <button type="button" class="detail-tab py-2 text-[#9e9e9e] border-b-2 border-transparent" data-tab="depth">水深(0-100m)</button>
+        <button type="button" class="detail-tab py-2 text-[#9e9e9e] border-b-2 border-transparent" data-tab="catches">釣果メモ</button>
+      </div>
+
+      <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
+        <!-- Tab 1: 8-Day Tide & Expectation -->
+        <div id="tabOverview" class="space-y-2.5">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-dot text-[10px] text-[#9e9e9e]">8-DAY TIDE &amp; FORECAST</span>
+              <div class="flex items-center gap-1">
+                <button id="prevDayBtn" type="button" class="n-pill text-[10px] px-2 py-0.5">◀ 前日</button>
+                <button id="nextDayBtn" type="button" class="n-pill text-[10px] px-2 py-0.5">翌日 ▶</button>
+              </div>
+            </div>
+            <div id="dayTabsContainer" class="flex items-center gap-1.5 overflow-x-auto pb-1"></div>
+          </div>
+
+          <!-- Classic KPI Summary -->
+          <div class="bg-[#0e0e0e] rounded-xl p-2.5 border border-[#2a2a2a] space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span id="kpiDateLabel" class="font-mono-num text-xs font-bold text-white">--/--</span>
+                <span id="kpiTideName" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFD600] text-black">--潮</span>
+                <span id="kpiMoonAge" class="font-mono-num text-[10px] text-[#9e9e9e]">月齢 --</span>
+              </div>
+              <div class="text-right shrink-0">
+                <span class="text-[9px] text-[#9e9e9e] mr-1">時合ピーク</span>
+                <span id="kpiPeakBadge" class="font-mono-num text-xs font-bold text-[#FFD600]">--:-- --%</span>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-[10px] font-mono-num">
+              <div class="bg-[#141414] rounded-lg px-2 py-1 border border-[#2a2a2a]"><span class="text-[#9e9e9e]">満潮:</span> <span id="kpiHighTide" class="text-white">--</span></div>
+              <div class="bg-[#141414] rounded-lg px-2 py-1 border border-[#2a2a2a]"><span class="text-[#9e9e9e]">干潮:</span> <span id="kpiLowTide" class="text-white">--</span></div>
+              <div class="bg-[#141414] rounded-lg px-2 py-1 border border-[#2a2a2a]"><span class="text-[#9e9e9e]">日出/日没:</span> <span id="kpiSunTimes" class="text-[#FFD600]">-- / --</span></div>
+              <div class="bg-[#141414] rounded-lg px-2 py-1 border border-[#2a2a2a]"><span class="text-[#9e9e9e]">気象:</span> <span id="kpiWxSummary" class="text-white">--°C / --m</span></div>
+            </div>
+          </div>
+
+          <!-- Dual-Axis Tide & Expectation Inline SVG -->
+          <div class="bg-[#0e0e0e] rounded-xl p-2.5 border border-[#2a2a2a] space-y-1.5">
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="font-dot text-zinc-200">TIDE (cm) &amp; EXPECTATION (%)</span>
+              <span id="wxStatus" class="text-[#9e9e9e] font-mono-num">Loading...</span>
+            </div>
+            <div id="tideSvgContainer" class="w-full h-[160px]"></div>
+            <div id="tideTacticalNote" class="text-[10px] text-[#FFD600] bg-[#FFD600]/10 border border-[#FFD600]/30 rounded-lg px-2 py-1 text-center">
+              バーをタップ／ホバーで時刻別の潮位・期待値・潮の動きを表示
+            </div>
+          </div>
+
+          <!-- 2-Hour Expectation List -->
+          <div class="bg-[#0e0e0e] rounded-xl p-2.5 border border-[#2a2a2a] space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-dot text-[10px] text-zinc-200">2H EXPECTATION TIMELINE</span>
+              <span class="text-[9px] text-[#9e9e9e]">潮位 / 風 / 期待値</span>
+            </div>
+            <div id="hourlyTimelineEl" class="max-h-[180px] overflow-y-auto space-y-1 pr-0.5"></div>
+          </div>
+
+          <div class="bg-[#0e0e0e] rounded-xl p-2.5 border border-[#2a2a2a] space-y-1">
+            <div class="text-[10px] font-dot text-[#9e9e9e]">SPOT INTEL</div>
+            <div id="detailMemo" class="text-zinc-200 leading-relaxed"></div>
+          </div>
+
+          <div id="userSpotActions" class="hidden flex items-center gap-2 pt-1">
+            <button id="editUserSpotBtn" type="button" class="flex-1 n-pill py-2">✎ この地点を編集</button>
+            <button id="deleteUserSpotBtn" type="button" class="n-pill n-pill-danger py-2 px-3">削除</button>
+          </div>
+          <div id="tempSpotRegisterWrap" class="hidden pt-1">
+            <button id="registerTempSpotBtn" type="button" class="w-full n-pill n-pill-cta py-2 text-xs">＋ この場所をMY SPOTに登録</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: 0-100m Depth Profile SVG -->
+        <div id="tabDepth" class="hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="font-dot text-[10px] text-[#9e9e9e]">SEABED PROFILE (0-100m)</span>
+            <span id="depthBreakBadge" class="font-mono-num text-[10px] px-2 py-0.5 rounded bg-[#FFD600]/15 text-[#FFD600] border border-[#FFD600]/40">カケアガリ</span>
+          </div>
+          <div class="bg-[#0e0e0e] rounded-xl p-2.5 border border-[#2a2a2a]">
+            <div id="depthSvgContainer" class="w-full h-[165px]"></div>
+            <div id="depthPointReadout" class="mt-2 text-[11px] font-mono-num text-[#FFD600] text-center">ポイントをタップして水深を確認</div>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 text-center">
+            <div class="bg-[#0e0e0e] rounded-xl p-2 border border-[#2a2a2a]">
+              <div class="text-[9px] text-[#9e9e9e]">岸際(0m)</div>
+              <div id="depthShoreVal" class="font-mono-num text-sm font-bold text-white">--m</div>
+            </div>
+            <div class="bg-[#0e0e0e] rounded-xl p-2 border border-[#2a2a2a]">
+              <div class="text-[9px] text-[#9e9e9e]">最大水深(100m)</div>
+              <div id="depthMaxVal" class="font-mono-num text-sm font-bold text-[#FFD600]">--m</div>
+            </div>
+            <div class="bg-[#0e0e0e] rounded-xl p-2 border border-[#2a2a2a]">
+              <div class="text-[9px] text-[#9e9e9e]">干満差係数</div>
+              <div id="depthAmpVal" class="font-mono-num text-sm font-bold text-white">--</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Catch Logs -->
+        <div id="tabCatches" class="hidden space-y-2.5">
+          <button id="openCatchFormBtn" type="button" class="w-full n-pill n-pill-cta py-2 text-xs">＋ このスポットの釣果メモを投稿</button>
+          <div id="catchListEl" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       WINDOW 2: NATIONWIDE 4-ENGINE SEARCH RESULTS
+       ================================================================= -->
+  <div id="searchWin" class="tl-window hidden w-[94vw] max-w-[390px]" data-win="searchWin">
+    <div class="tl-win-header" data-drag="searchWin">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="tl-drag-grip"></span>
+        <span class="w-2 h-2 rounded-full bg-[#FFD600] shrink-0"></span>
+        <span class="font-dot text-xs truncate">SEARCH // 全国4エンジン検索</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" class="tl-win-ctrl" data-reset="searchWin">⌖</button>
+        <button type="button" class="tl-win-ctrl" data-min="searchWin">−</button>
+        <button type="button" class="tl-win-ctrl" data-close="searchWin">✕</button>
+      </div>
+    </div>
+    <div class="tl-win-body" style="max-height: 68dvh;">
+      <div class="px-3 py-2 border-b border-[#2a2a2a] flex flex-wrap items-center gap-1.5 bg-[#0e0e0e] shrink-0">
+        <span class="text-[10px] text-[#9e9e9e]">補助:</span>
+        <button type="button" class="search-chip n-pill text-[10px] px-2 py-0.5" data-suffix=" 漁港">+漁港</button>
+        <button type="button" class="search-chip n-pill text-[10px] px-2 py-0.5" data-suffix=" 海釣り">+海釣り</button>
+        <button type="button" class="search-chip n-pill text-[10px] px-2 py-0.5" data-suffix=" 河口">+河口</button>
+        <button type="button" class="search-chip n-pill text-[10px] px-2 py-0.5" data-suffix=" 公園">+公園</button>
+      </div>
+      <div id="searchPlotAllWrap" class="hidden px-3 py-2 border-b border-[#2a2a2a] shrink-0">
+        <button id="searchPlotAllBtn" type="button" class="w-full n-pill n-pill-cta py-1.5 text-xs">📍 全候補をマップに表示</button>
+      </div>
+      <div id="searchStatus" class="px-3 py-1.5 text-[11px] text-[#9e9e9e] font-mono-num shrink-0"></div>
+      <div id="searchResultsList" class="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       WINDOW 3: 10KM NEARBY FISHING SPOT SCANNER
+       ================================================================= -->
+  <div id="nearbyWin" class="tl-window hidden w-[94vw] max-w-[390px]" data-win="nearbyWin">
+    <div class="tl-win-header" data-drag="nearbyWin">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="tl-drag-grip"></span>
+        <span class="w-2 h-2 rounded-full bg-[#FFD600] shrink-0"></span>
+        <span class="font-dot text-xs truncate">NEARBY // 周辺釣り場候補</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" class="tl-win-ctrl" data-reset="nearbyWin">⌖</button>
+        <button type="button" class="tl-win-ctrl" data-min="nearbyWin">−</button>
+        <button type="button" class="tl-win-ctrl" data-close="nearbyWin">✕</button>
+      </div>
+    </div>
+    <div class="tl-win-body" style="max-height: 70dvh;">
+      <div class="px-3 py-2 border-b border-[#2a2a2a] space-y-2 bg-[#0e0e0e] shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div id="nearbyCenterLabel" class="text-[11px] text-zinc-200 truncate">基準地点</div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" class="radius-btn n-pill text-[10px] px-2 py-0.5" data-km="5">5km</button>
+            <button type="button" class="radius-btn n-pill active text-[10px] px-2 py-0.5" data-km="10">10km</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="scanOverpassBtn" type="button" class="flex-1 n-pill n-pill-cta py-1.5 text-[11px]">📡 未登録候補をスキャン</button>
+          <button id="nearbyPlotAllBtn" type="button" class="hidden n-pill py-1.5 text-[11px]">🗺️ 一括表示</button>
+        </div>
+      </div>
+
+      <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
+        <div>
+          <div class="font-dot text-[10px] text-[#9e9e9e] mb-1.5">REGISTERED SPOTS IN RADIUS</div>
+          <div id="nearbyRegisteredList" class="space-y-1.5"></div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <span class="font-dot text-[10px] text-[#FFD600]">UNREGISTERED CANDIDATES</span>
+            <span id="nearbyScanStatus" class="text-[10px] text-[#9e9e9e] font-mono-num"></span>
+          </div>
+          <div class="text-[10px] text-amber-300 bg-amber-950/40 border border-amber-500/30 rounded-lg p-1.5 mb-2">
+            ※候補（現地の立入・釣り禁止区域を必ず確認してください）
+          </div>
+          <div id="nearbyCandidateList" class="space-y-1.5"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       WINDOW 4: TIDE GRAPH BI REGIONAL PORT PACKS (+50 PORTS)
+       ================================================================= -->
+  <div id="portPackWin" class="tl-window hidden w-[94vw] max-w-[390px]" data-win="portPackWin">
+    <div class="tl-win-header" data-drag="portPackWin">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="tl-drag-grip"></span>
+        <span class="w-2 h-2 rounded-full bg-[#FFD600] shrink-0"></span>
+        <span class="font-dot text-xs truncate">⚓ BI PORT PACKS (+50港)</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" class="tl-win-ctrl" data-reset="portPackWin">⌖</button>
+        <button type="button" class="tl-win-ctrl" data-min="portPackWin">−</button>
+        <button type="button" class="tl-win-ctrl" data-close="portPackWin">✕</button>
+      </div>
+    </div>
+    <div class="tl-win-body" style="max-height: 74dvh;">
+      <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] text-[#9e9e9e]">標準85箇所＋地域パック50港（最大135）</span>
+          <span id="packActiveCountBadge" class="font-mono-num text-[10px] px-2 py-0.5 rounded bg-[#FFD600]/15 text-[#FFD600]">85港</span>
+        </div>
+        <div id="regionalPackList" class="space-y-2"></div>
+        <div class="flex items-center gap-2 pt-1">
+          <button id="enableAllPacksBtn" type="button" class="flex-1 n-pill n-pill-cta py-2 text-[11px]">全国全パックを一括追加 (+50)</button>
+          <button id="disableAllPacksBtn" type="button" class="n-pill py-2 px-3 text-[11px]">全解除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       WINDOW 5: ADD / EDIT SPOT FORM (Fixed Footer)
+       ================================================================= -->
+  <div id="spotFormWin" class="tl-window hidden w-[94vw] max-w-[390px]" data-win="spotFormWin">
+    <div class="tl-win-header" data-drag="spotFormWin">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="tl-drag-grip"></span>
+        <span class="w-2 h-2 rounded-full bg-[#FFD600] shrink-0"></span>
+        <span id="spotFormTitle" class="font-dot text-xs truncate">NEW SPOT // 地点を登録</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" class="tl-win-ctrl" data-reset="spotFormWin">⌖</button>
+        <button type="button" class="tl-win-ctrl" data-min="spotFormWin">−</button>
+        <button type="button" class="tl-win-ctrl" data-close="spotFormWin">✕</button>
+      </div>
+    </div>
+    <div class="tl-win-body" style="max-height: 76dvh;">
+      <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5 text-xs">
+        <input id="editSpotId" type="hidden" value="" />
+        <div id="spotFormErr" class="hidden p-2 rounded-lg bg-red-950/80 border border-red-500 text-red-200 text-[11px] font-bold"></div>
+
+        <div>
+          <label class="block text-[10px] text-[#9e9e9e] mb-0.5">スポット名 *</label>
+          <input id="fSpotName" type="text" placeholder="例: 碧南海釣り公園・〇〇漁港" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white outline-none focus:border-[#FFD600]" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] text-[#9e9e9e] mb-0.5">都道府県・エリア</label>
+            <input id="fSpotPref" type="text" placeholder="例: 愛知県碧南市" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white outline-none" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-[#9e9e9e] mb-0.5">カテゴリ</label>
+            <select id="fSpotCat" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white outline-none">
+              <option value="salt">ソルト（海）</option>
+              <option value="fresh">バス・淡水</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <div class="flex items-center justify-between">
+            <label class="text-[10px] text-[#9e9e9e]">緯度 / 経度 *（全角自動変換）</label>
+            <div class="flex items-center gap-1">
+              <button id="useGpsFormBtn" type="button" class="n-pill text-[9px] px-2 py-0.5">◎ 現在地</button>
+              <button id="useMapCenterBtn" type="button" class="n-pill text-[9px] px-2 py-0.5">📍 地図中心</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="fSpotLat" type="text" inputmode="decimal" placeholder="緯度 (34.865)" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white font-mono-num outline-none" />
+            <input id="fSpotLng" type="text" inputmode="decimal" placeholder="経度 (136.968)" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white font-mono-num outline-none" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[10px] text-[#9e9e9e] mb-0.5">主な対象魚</label>
+          <input id="fSpotTarget" type="text" placeholder="シーバス, クロダイ, アジ" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white outline-none mb-1.5" />
+          <div class="flex flex-wrap gap-1">
+            <button type="button" class="fish-chip n-pill text-[9px] px-2 py-0.5">シーバス</button>
+            <button type="button" class="fish-chip n-pill text-[9px] px-2 py-0.5">クロダイ</button>
+            <button type="button" class="fish-chip n-pill text-[9px] px-2 py-0.5">アジ</button>
+            <button type="button" class="fish-chip n-pill text-[9px] px-2 py-0.5">カサゴ</button>
+            <button type="button" class="fish-chip n-pill text-[9px] px-2 py-0.5">アオリイカ</button>
+            <button type="button" class="fish-chip n-pill text-[9px] px-2 py-0.5">ブラックバス</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[10px] text-[#9e9e9e] mb-0.5">水深タイプ（0-100m）</label>
+          <select id="fSpotDepthBase" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white outline-none">
+            <option value="2.2">護岸・堤防（標準 2.2〜6.5m）</option>
+            <option value="0.8">浅場・河口・サーフ（0.8〜3.8m）</option>
+            <option value="4.2">深場・沖堤（4.2〜11.0m）</option>
+            <option value="0.6">河川・ため池（0.6〜2.8m）</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[10px] text-[#9e9e9e] mb-0.5">メモ（駐車場・ルール・特徴）</label>
+          <textarea id="fSpotNote" rows="2" placeholder="無料駐車場あり、夜釣り可など" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white outline-none"></textarea>
+        </div>
+      </div>
+
+      <div class="shrink-0 p-2.5 border-t border-[#2a2a2a] bg-[#0e0e0e] flex items-center gap-2">
+        <button type="button" data-close="spotFormWin" class="n-pill px-3 py-2">キャンセル</button>
+        <button id="saveSpotBtn" type="button" class="flex-1 n-pill n-pill-cta py-2 text-xs">保存してマップに登録</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       WINDOW 6: CATCH LOG FORM (Fixed Footer)
+       ================================================================= -->
+  <div id="catchFormWin" class="tl-window hidden w-[92vw] max-w-[370px]" data-win="catchFormWin">
+    <div class="tl-win-header" data-drag="catchFormWin">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="tl-drag-grip"></span>
+        <span class="w-2 h-2 rounded-full bg-[#FFD600] shrink-0"></span>
+        <span class="font-dot text-xs truncate">CATCH LOG // 釣果メモ投稿</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" class="tl-win-ctrl" data-reset="catchFormWin">⌖</button>
+        <button type="button" class="tl-win-ctrl" data-min="catchFormWin">−</button>
+        <button type="button" class="tl-win-ctrl" data-close="catchFormWin">✕</button>
+      </div>
+    </div>
+    <div class="tl-win-body" style="max-height: 74dvh;">
+      <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5 text-xs">
+        <div id="catchSpotLabel" class="text-[11px] text-[#FFD600] font-bold"></div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] text-[#9e9e9e] mb-0.5">魚種 *</label>
+            <input id="cFish" type="text" placeholder="シーバス" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white outline-none" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-[#9e9e9e] mb-0.5">サイズ (cm)</label>
+            <input id="cSize" type="number" placeholder="52" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white font-mono-num outline-none" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[10px] text-[#9e9e9e] mb-0.5">ルアー / エサ・状況メモ</label>
+          <textarea id="cMemo" rows="2" placeholder="上げ三分・常夜灯明暗・VJ-16" class="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e0e] border border-[#2a2a2a] text-white outline-none"></textarea>
+        </div>
+      </div>
+      <div class="shrink-0 p-2.5 border-t border-[#2a2a2a] bg-[#0e0e0e] flex items-center gap-2">
+        <button type="button" data-close="catchFormWin" class="n-pill px-3 py-2">閉じる</button>
+        <button id="saveCatchBtn" type="button" class="flex-1 n-pill n-pill-cta py-2 text-xs">釣果を保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       WINDOW 7: DATA / SETTINGS / 8-POINT DIAGNOSTICS
+       ================================================================= -->
+  <div id="settingsWin" class="tl-window hidden w-[94vw] max-w-[404px]" data-win="settingsWin">
+    <div class="tl-win-header" data-drag="settingsWin">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="tl-drag-grip"></span>
+        <span class="w-2 h-2 rounded-full bg-[#FFD600] shrink-0"></span>
+        <span class="font-dot text-xs truncate">DATA // 設定・自己診断</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" class="tl-win-ctrl" data-reset="settingsWin">⌖</button>
+        <button type="button" class="tl-win-ctrl" data-min="settingsWin">−</button>
+        <button type="button" class="tl-win-ctrl" data-close="settingsWin">✕</button>
+      </div>
+    </div>
+    <div class="tl-win-body" style="max-height: 76dvh;">
+      <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
+        <!-- 8-Point Full Error Check -->
+        <div class="bg-[#0e0e0e] rounded-xl p-2.5 border border-[#2a2a2a] space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-dot text-[10px] text-white">SYSTEM DIAGNOSTICS (8 CHECKS)</span>
+            <span id="diagSummaryBadge" class="font-mono-num text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200">READY</span>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 font-mono-num text-[10px]">
+            <div class="flex justify-between px-2 py-1 rounded bg-[#141414] border border-[#2a2a2a]"><span class="text-[#9e9e9e]">Map Engine</span><span id="diagMap">--</span></div>
+            <div class="flex justify-between px-2 py-1 rounded bg-[#141414] border border-[#2a2a2a]"><span class="text-[#9e9e9e]">Spots</span><span id="diagSpotTotal">--</span></div>
+            <div class="flex justify-between px-2 py-1 rounded bg-[#141414] border border-[#2a2a2a]"><span class="text-[#9e9e9e]">Storage</span><span id="diagStorage">--</span></div>
+            <div class="flex justify-between px-2 py-1 rounded bg-[#141414] border border-[#2a2a2a]"><span class="text-[#9e9e9e]">Errors</span><span id="diagErrors" class="text-[#FFD600]">0</span></div>
+          </div>
+          <button id="runSelfTestBtn" type="button" class="w-full n-pill n-pill-cta py-1.5 text-[11px]">🧪 全機能エラーチェックを実行</button>
+          <div id="selfTestOut" class="hidden p-2 rounded-lg bg-[#141414] border border-[#2a2a2a] font-mono-num text-[10px] space-y-1"></div>
+        </div>
+
+        <!-- Runtime Error Log Viewer -->
+        <div class="bg-[#0e0e0e] rounded-xl p-2.5 border border-[#2a2a2a] space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="font-dot text-[10px] text-[#9e9e9e]">RUNTIME ERROR LOGS</span>
+            <button id="clearErrLogBtn" type="button" class="text-[10px] text-[#9e9e9e] underline">クリア</button>
+          </div>
+          <div id="errorLogViewer" class="max-h-24 overflow-y-auto font-mono-num text-[10px] text-zinc-400 bg-[#141414] rounded-lg p-2 border border-[#2a2a2a]">
+            エラーはありません
+          </div>
+        </div>
+
+        <!-- Backup JSON & Replay Opening -->
+        <div class="bg-[#0e0e0e] rounded-xl p-2.5 border border-[#2a2a2a] space-y-2">
+          <div class="font-dot text-[10px] text-[#9e9e9e]">BACKUP &amp; OPENING</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="exportJsonBtn" type="button" class="n-pill py-1.5">⬇ JSON書き出し</button>
+            <label class="n-pill py-1.5 cursor-pointer text-center">
+              ⬆ JSON読み込み
+              <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+            </label>
+          </div>
+          <button id="replayOpeningBtn" type="button" class="w-full n-pill py-1.5 text-[11px]">▶ オープニング演出を再再生</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toastBox" class="hidden"></div>
+
+  <!-- Leaflet 1.9.4 JS (3-CDN Auto Fallback) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';s.onerror=function(){var s2=document.createElement('script');s2.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';document.head.appendChild(s2);};document.head.appendChild(s);"></script>
+
+  <script>
+  (function () {
+    'use strict';
+
+    /* ================================================================
+       1. SAFE DOM HELPERS, ERROR TRAPPING & SANDBOX-PROOF STORAGE
+       ================================================================ */
+    var runtimeErrorCount = 0;
+    var runtimeErrorLogs = [];
+    var $ = function (id) { return document.getElementById(id); };
+    var on = function (id, ev, fn) { var el = $(id); if (el) el.addEventListener(ev, fn); };
+    var setText = function (id, txt) { var el = $(id); if (el) el.textContent = txt; };
+
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+      });
+    }
+
+    function renderErrorLogs() {
+      var el = $('errorLogViewer');
+      if (!el) return;
+      if (!runtimeErrorLogs.length) {
+        el.textContent = 'エラーはありません';
+        return;
+      }
+      el.innerHTML = runtimeErrorLogs.map(function (line) {
+        return '<div class="text-red-300">' + esc(line) + '</div>';
+      }).join('');
+    }
+
+    function reportError(msg) {
+      dismissSplash();
+      runtimeErrorCount++;
+      var ts = new Date().toLocaleTimeString('ja-JP');
+      runtimeErrorLogs.unshift('[' + ts + '] ' + msg);
+      if (runtimeErrorLogs.length > 25) runtimeErrorLogs.pop();
+      var bar = $('errorBar'), txt = $('errorBarText');
+      if (bar && txt) {
+        txt.textContent = '[ERR #' + runtimeErrorCount + '] ' + msg;
+        bar.classList.remove('hidden');
+      }
+      setText('diagErrors', String(runtimeErrorCount));
+      renderErrorLogs();
+    }
+
+    window.onerror = function (msg) { reportError(String(msg)); return false; };
+    window.addEventListener('unhandledrejection', function (e) {
+      reportError(e && e.reason ? String(e.reason.message || e.reason) : 'Unhandled Promise Rejection');
+    });
+    on('errorBarClose', 'click', function () { var b = $('errorBar'); if (b) b.classList.add('hidden'); });
+
+    var memMap = new Map();
+    var storageMode = 'LOCAL';
+    var safeStorage = {
+      get: function (k) {
+        try {
+          if (typeof window !== 'undefined' && window.localStorage) {
+            var v = window.localStorage.getItem(k);
+            if (v !== null) return v;
+          }
+        } catch (e) { storageMode = 'MEM'; }
+        return memMap.has(k) ? memMap.get(k) : null;
+      },
+      set: function (k, v) {
+        var str = String(v);
+        memMap.set(k, str);
+        try {
+          if (typeof window !== 'undefined' && window.localStorage) {
+            window.localStorage.setItem(k, str);
+            return true;
+          }
+        } catch (e) { storageMode = 'MEM'; }
+        return false;
+      }
+    };
+    function loadJSON(k, fb) { try { var r = safeStorage.get(k); return r ? JSON.parse(r) : fb; } catch (e) { return fb; } }
+    function saveJSON(k, val) { return safeStorage.set(k, JSON.stringify(val)); }
+
+    var toastTimer = null;
+    function showToast(msg) {
+      var el = $('toastBox');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { el.classList.add('hidden'); }, 2600);
+    }
+
+    /* ================================================================
+       2. OPENING ANIMATION CONTROLLER (Tap Skip + 1.8s Auto + 3.5s Fail-Safe)
+       ================================================================ */
+    var splashDismissed = false;
+    var splashTimers = [];
+
+    function clearSplashTimers() {
+      splashTimers.forEach(function (t) { clearTimeout(t); });
+      splashTimers = [];
+    }
+
+    function dismissSplash() {
+      if (splashDismissed) return;
+      splashDismissed = true;
+      clearSplashTimers();
+      var el = $('splashScreen');
+      if (el) {
+        el.classList.add('splash-hide');
+        setTimeout(function () { if (el) el.style.display = 'none'; }, 480);
+      }
+    }
+
+    function playOpening() {
+      var el = $('splashScreen');
+      var st = $('splashStatusText');
+      if (!el) return;
+      splashDismissed = false;
+      clearSplashTimers();
+      el.style.display = 'flex';
+      el.style.animation = 'none';
+      el.classList.remove('splash-hide');
+      void el.offsetWidth;
+      el.style.animation = 'splashCssSafety 0.5s ease 3.5s forwards';
+      if (st) st.textContent = 'INIT TIDE ENGINE...';
+
+      splashTimers.push(setTimeout(function () { if (st) st.textContent = 'LOAD BI PORTS 85+...'; }, 600));
+      splashTimers.push(setTimeout(function () { if (st) st.textContent = 'READY // TELEMETRY ONLINE'; }, 1250));
+      splashTimers.push(setTimeout(dismissSplash, 1800));
+      splashTimers.push(setTimeout(dismissSplash, 3500));
+    }
+
+    (function bindSplashEvents() {
+      var el = $('splashScreen');
+      if (!el) return;
+      el.addEventListener('click', dismissSplash);
+      el.addEventListener('touchstart', dismissSplash, { passive: true });
+      playOpening();
+    })();
+
+    /* ================================================================
+       3. TIDE GRAPH BI SPOTS (85 CORE + 50 REGIONAL PACKS = 135 MAX)
+       ================================================================ */
+    // Format: [id, name, pref, cat, lat, lng, target, depthBase, tideOffset, tideAmp, note]
+    var RAW_CORE_SPOTS = [
+      // --- 愛知県 (38) ---
+      ['ai_01','名古屋港ガーデンふ頭','愛知県名古屋市港区','salt',35.0910,136.8795,'シーバス・クロダイ・メバル・ハゼ',3.0,0.05,1.02,'足場良好。夜の常夜灯周りでのアーバンシーバス・メバリング定番。'],
+      ['ai_02','金城ふ頭','愛知県名古屋市港区','salt',35.0460,136.8495,'シーバス・クロダイ・アジ・カサゴ',3.5,0.04,1.03,'名古屋港屈指の大型ふ頭。水深があり秋の回遊魚が人気。立入制限区域注意。'],
+      ['ai_03','潮見ふ頭(9号地)','愛知県名古屋市港区','salt',35.0635,136.8660,'シーバス・クロダイ・根魚・タチウオ',3.8,0.05,1.02,'名港潮見IC近く。潮通しが良く水深も十分。'],
+      ['ai_04','稲永ふ頭','愛知県名古屋市港区','salt',35.0755,136.8545,'シーバス・クロダイ・ハゼ・キビレ',2.8,0.05,1.02,'庄内川・新川河口に近く汽水性の魚影が濃い。'],
+      ['ai_05','中川運河','愛知県名古屋市港区','salt',35.1250,136.8830,'シーバス・クロダイ・ハゼ',1.4,0.08,0.95,'都市型アーバンシーバスの聖地。橋脚の明暗部が狙い目。'],
+      ['ai_06','庄内川河口','愛知県名古屋市港区','salt',35.0760,136.8350,'シーバス・クロダイ・キビレ・マゴチ',0.9,0.06,1.00,'広大な河口域。干満差を活かしたウェーディング・河口ゲームが人気。'],
+      ['ai_07','新舞子マリンパーク','愛知県知多市','salt',34.9502,136.8170,'アジ・サバ・イワシ・クロダイ・シーバス・カサゴ',2.6,0.02,1.00,'長さ740mの魚釣り施設。トイレ・駐車場完備でサビキからルアーまで人気。'],
+      ['ai_08','大野漁港','愛知県常滑市','salt',34.9345,136.8235,'クロダイ・シーバス・ハゼ・カサゴ',1.6,0.02,1.00,'矢田川河口隣接の港。前打ちのクロダイやハゼ釣りが人気。'],
+      ['ai_09','常滑りんくう釣り護岸','愛知県常滑市','salt',34.8825,136.8260,'シーバス・クロダイ・カサゴ・メバル・キス',2.2,0.01,0.99,'セントレア対岸の護岸。夕マズメの回遊狙いと敷石周りの根魚が熱い。'],
+      ['ai_10','鬼崎漁港','愛知県常滑市','salt',34.9065,136.8245,'クロダイ・ハゼ・カサゴ・シーバス',1.8,0.01,0.99,'穏やかな漁港。足場が良くファミリーや根魚ゲームに最適。'],
+      ['ai_11','富具崎漁港','愛知県美浜町','salt',34.7695,136.8635,'アジ・サバ・クロダイ・アオリイカ・メバル',2.6,-0.02,0.97,'知多半島西岸の好漁港。堤防先端は潮通しが良くエギング実績高。'],
+      ['ai_12','内海新港','愛知県南知多町','salt',34.7315,136.8760,'アジ・クロダイ・キス・アオリイカ・カサゴ',2.5,-0.03,0.96,'赤灯・白灯堤防があり足場良好。秋のアオリイカ・サビキ人気。'],
+      ['ai_13','山海漁港','愛知県南知多町','salt',34.7160,136.8990,'クロダイ・メバル・カサゴ・アオリイカ',2.3,-0.03,0.96,'テトラ周りの根魚やダンゴ釣りのクロダイ実績が高い。'],
+      ['ai_14','豊浜釣り桟橋','愛知県南知多町','salt',34.7025,136.9355,'アジ・サバ・イワシ・クロダイ・アオリイカ・青物',3.6,-0.04,0.95,'知多半島随一のメジャーポイント。潮通し抜群で四季折々の魚が回遊。'],
+      ['ai_15','師崎港','愛知県南知多町','salt',34.6968,136.9685,'アジ・メバル・カサゴ・アオリイカ・タチウオ',3.4,-0.05,0.95,'知多半島最南端の大型港。沖のミオ筋は水深があり夜のアジング好調。'],
+      ['ai_16','片名漁港','愛知県南知多町','salt',34.7115,136.9675,'クロダイ・メバル・カサゴ・ハゼ',2.1,-0.04,0.96,'師崎の北側の港。小突堤からの根魚・クロダイ狙いが人気。'],
+      ['ai_17','大井漁港','愛知県南知多町','salt',34.7255,136.9685,'クロダイ・カサゴ・メバル・キス',2.0,-0.03,0.96,'聖崎公園隣接。足場が良くライトゲームにも適した港。'],
+      ['ai_18','河和港','愛知県美浜町','salt',34.7775,136.9215,'ハゼ・クロダイ・シーバス・カレイ',1.6,-0.01,0.98,'名鉄河和駅徒歩圏内。穏やかな内湾でハゼ・クロダイ実績高。'],
+      ['ai_19','武豊緑地','愛知県武豊町','salt',34.8355,136.9325,'シーバス・クロダイ・サッパ・ハゼ・カサゴ',2.5,0.02,1.01,'衣浦湾の定番釣り場。駐車場・トイレ・安全柵完備で人気。'],
+      ['ai_20','半田港','愛知県半田市','salt',34.8895,136.9545,'シーバス・クロダイ・サッパ・アジ',2.8,0.03,1.02,'11号地など足場良好。サビキ・ルアーともに人気が高い。'],
+      ['ai_21','亀崎港','愛知県半田市','salt',34.9185,136.9590,'シーバス・クロダイ・ハゼ・キビレ',1.6,0.04,1.02,'衣浦湾奥の定番ポイント。常夜灯周りのナイトシーバスが人気。'],
+      ['ai_22','碧南海釣り公園','愛知県碧南市','salt',34.8286,136.9605,'シーバス・クロダイ・ハゼ・サッパ・メッキ',2.6,0.01,1.00,'温排水の影響で真冬も魚影が濃い約500mの無料開放護岸。投げ釣り禁止。'],
+      ['ai_23','碧南2号地(火力発電所排水口)','愛知県碧南市','salt',34.8330,136.9625,'シーバス・クロダイ・メッキ・ボラ',2.8,0.01,1.00,'温排水が効く一級エリア。立入可能エリア・ルール厳守。'],
+      ['ai_24','碧南3号地(玉津浦)','愛知県碧南市','salt',34.8555,136.9655,'シーバス・クロダイ・カサゴ・ハゼ',2.4,0.02,1.01,'衣浦港東岸の護岸エリア。潮が動く時間帯のルアーゲームが好調。'],
+      ['ai_25','碧南1号地(衣浦大橋)','愛知県碧南市','salt',34.8726,136.9698,'シーバス・クロダイ・カサゴ・メバル・ハゼ',2.0,0.02,1.01,'碧南緑地ボードウォーク周辺。足場良好で夕マズメ〜夜のシーバス実績高。'],
+      ['ai_26','高浜港','愛知県高浜市','salt',34.9225,136.9765,'ハゼ・シーバス・クロダイ・キビレ',1.4,0.04,1.02,'衣浦湾奥の落ち着いた港。秋口のハゼ釣りや夜のチニングに好適。'],
+      ['ai_27','一色漁港','愛知県西尾市','salt',34.7915,137.0225,'クロダイ・シーバス・ハゼ・ウナギ・カレイ',1.6,-0.01,0.98,'矢作古川河口の好漁港。さかな広場隣接でアクセス抜群。'],
+      ['ai_28','宮崎漁港','愛知県西尾市','salt',34.7810,137.1310,'クロダイ・シーバス・ハゼ・メバル・カサゴ',1.8,-0.02,0.97,'吉良宮崎の好漁港。冬〜春のメバリング・根魚実績が高い。'],
+      ['ai_29','吉良サンライズパーク','愛知県西尾市','salt',34.7785,137.1255,'ハゼ・キス・クロダイ・メバル',1.5,-0.02,0.97,'突堤・護岸が整備されファミリーでも安全に楽しめる。'],
+      ['ai_30','西幡豆漁港','愛知県西尾市','salt',34.7835,137.1525,'ハゼ・クロダイ・カレイ・メバル',1.5,-0.02,0.97,'穏やかな三河湾の港。前打ちのクロダイやハゼ釣りに人気。'],
+      ['ai_31','形原漁港','愛知県蒲郡市','salt',34.7935,137.1865,'アジ・サバ・クロダイ・メバル・カサゴ',2.3,-0.02,0.97,'三河湾有数の大型漁港。サビキ釣りや夜のライトゲームが盛ん。'],
+      ['ai_32','蒲郡竹島ふ頭','愛知県蒲郡市','salt',34.8125,137.2185,'アジ・サッパ・クロダイ・シーバス・タチウオ',3.0,-0.01,0.98,'広大な岸壁で足場良好。ファミリーのサビキから夜釣りまで人気。'],
+      ['ai_33','三谷漁港','愛知県蒲郡市','salt',34.8105,137.2535,'クロダイ・ハゼ・メバル・カサゴ',1.9,-0.01,0.98,'三谷温泉近くの落ち着いた港。テトラ周りの根魚狙いが面白い。'],
+      ['ai_34','豊橋港(神野ふ頭)','愛知県豊橋市','salt',34.7395,137.3195,'シーバス・クロダイ・アジ・サッパ・ハゼ',2.8,-0.02,0.98,'東三河の拠点港。足場が良く車横付け可能エリアもあり人気。'],
+      ['ai_35','赤羽根港','愛知県田原市','salt',34.6115,137.1865,'アジ・サバ・クロダイ・アオリイカ・ヒラメ',2.6,-0.08,0.90,'太平洋に面した渥美半島中部の大型港。外洋の回遊魚が狙える。'],
+      ['ai_36','伊良湖港','愛知県田原市','salt',34.5815,137.0225,'アジ・アオリイカ・青物・メバル・カサゴ',3.6,-0.07,0.92,'伊勢湾と太平洋が交わる伊良湖水道の一級ポイント。潮流が速く魚影濃い。'],
+      ['ai_37','福江港','愛知県田原市','salt',34.6395,137.1085,'クロダイ・ハゼ・キス・メバル・カサゴ',1.8,-0.04,0.95,'渥美湾側の穏やかな港。クロダイの前打ちやハゼ実績高。'],
+      ['ai_38','入鹿池','愛知県犬山市','fresh',35.3395,136.9935,'ブラックバス・ワカサギ',1.5,0.0,0.20,'愛知県最大級の農業用ため池。レンタルボートでのバス・冬のワカサギが有名。'],
+
+      // --- 三重県 (26) ---
+      ['mi_01','木曽三川河口(長島)','三重県桑名市','salt',35.0605,136.7015,'シーバス・クロダイ・キビレ・マゴチ',0.9,0.05,1.02,'木曽三川河口の大型シーバスフィールド。流れが速く流心狙いが有効。'],
+      ['mi_02','赤須賀漁港(桑名)','三重県桑名市','salt',35.0685,136.7095,'シーバス・ハゼ・クロダイ・ウナギ',1.0,0.05,1.02,'ハゼ釣りや汽水シーバス・キビレの好場。'],
+      ['mi_03','霞ヶ浦ふ頭(四日市)','三重県四日市市','salt',34.9960,136.6665,'シーバス・クロダイ・アジ・青物・サゴシ',3.6,0.03,1.01,'四日市港の定番。水深があり秋のサゴシ・青物回遊やシーバス実績高。'],
+      ['mi_04','四日市港(千歳運河)','三重県四日市市','salt',34.9565,136.6415,'シーバス・クロダイ・キビレ・根魚',2.4,0.03,1.01,'運河筋の明暗や橋脚周りで通年シーバス・チヌが狙える。'],
+      ['mi_05','磯津漁港','三重県四日市市','salt',34.9295,136.6315,'クロダイ・シーバス・キス・ハゼ',1.8,0.02,1.00,'鈴鹿川河口南側の港。河口絡みのシーバスや投げキスが人気。'],
+      ['mi_06','千代崎漁港','三重県鈴鹿市','salt',34.8645,136.6095,'クロダイ・キス・カサゴ・ハゼ・マゴチ',1.7,0.01,0.99,'鈴鹿サーフ隣接の港。投げキスやテトラ周りの根魚が人気。'],
+      ['mi_07','白子港','三重県鈴鹿市','salt',34.8325,136.5935,'クロダイ・シーバス・キス・ハゼ',1.9,0.00,0.99,'鈴鹿市南部の拠点港。潮通しが良く黒鯛ダンゴ釣りやルアーが盛ん。'],
+      ['mi_08','津ヨットハーバー(日本鋼管)','三重県津市','salt',34.7030,136.5265,'シーバス・クロダイ・キス・マゴチ・アオリイカ',1.5,-0.02,0.97,'突堤周辺は潮通しが良く、サーフのフラットフィッシュも狙える。'],
+      ['mi_09','香良洲海岸','三重県津市','salt',34.6465,136.5515,'キス・マゴチ・ヒラメ・シーバス・クロダイ',0.7,-0.03,0.96,'雲出川河口に広がる遠浅サーフ。干潮時のウェーディングやキス投げ釣り好適。'],
+      ['mi_10','松阪港','三重県松阪市','salt',34.6115,136.5655,'シーバス・クロダイ・ハゼ・マゴチ',1.6,-0.03,0.96,'広大な港湾エリア。常夜灯周りのナイトシーバスやハゼ釣りが人気。'],
+      ['mi_11','大淀漁港','三重県明和町','salt',34.5685,136.6785,'キス・クロダイ・マゴチ・ハゼ',1.5,-0.04,0.95,'遠浅の砂浜が広がるエリアの港。投げ釣りや前打ちで好釣果。'],
+      ['mi_12','神社港(伊勢)','三重県伊勢市','salt',34.5135,136.7365,'シーバス・クロダイ・ハゼ・キビレ',1.5,-0.04,0.95,'勢田川河口に位置し汽水域のシーバス・クロダイ実績が高い。'],
+      ['mi_13','二見浦','三重県伊勢市','salt',34.5095,136.7885,'シーバス・ヒラメ・マゴチ・キス',1.1,-0.05,0.94,'五十鈴川河口から続く海岸。河口シーバスやサーフゲームが人気。'],
+      ['mi_14','鳥羽港','三重県鳥羽市','salt',34.4865,136.8435,'アオリイカ・アジ・メバル・カサゴ・クロダイ',3.2,-0.06,0.93,'外洋の影響を受け魚種豊富。エギング・アジング・メバリングの聖地。'],
+      ['mi_15','答志島(和具)','三重県鳥羽市','salt',34.5245,136.8985,'アオリイカ・アジ・メバル・カサゴ・青物',3.5,-0.06,0.92,'定期船で渡る人気離島。魚影が非常に濃くナイトゲームが熱い。'],
+      ['mi_16','安乗漁港','三重県志摩市','salt',34.3615,136.9065,'アオリイカ・アジ・グレ・カマス・根魚',3.0,-0.08,0.89,'的矢湾口の好漁港。潮流が速く大型アオリイカ・回遊魚実績高。'],
+      ['mi_17','波切漁港','三重県志摩市','salt',34.2795,136.8985,'アオリイカ・アジ・カマス・青物・グレ',3.6,-0.09,0.88,'大王崎灯台下の大型漁港。黒潮分流が当たり回遊魚・アオリイカ一級。'],
+      ['mi_18','賢島(英虞湾)','三重県志摩市','salt',34.3085,136.8185,'アオリイカ・クロダイ・アジ・キス',2.4,-0.08,0.89,'リアス式の穏やかな英虞湾。風裏になりやすくエギング・チヌ人気。'],
+      ['mi_19','五ヶ所湾','三重県南伊勢町','salt',34.3415,136.6935,'アオリイカ・アジ・クロダイ・カマス',2.6,-0.08,0.89,'深いリアス式湾。冬のカマス・アジング・ヤエン釣りが人気。'],
+      ['mi_20','宿田曽(南伊勢)','三重県南伊勢町','salt',34.2915,136.6785,'アオリイカ・アジ・青物・カマス・グレ',3.8,-0.09,0.88,'五ヶ所湾口の大型港。外海向き堤防では青物ショアジギングも可。'],
+      ['mi_21','紀伊長島港','三重県紀北町','salt',34.1995,136.3365,'アオリイカ・アジ・カマス・メッキ・クロダイ',3.2,-0.10,0.86,'東紀州の玄関口。温帯魚種が豊富で秋〜冬のライトゲーム絶好調。'],
+      ['mi_22','引本港','三重県紀北町','salt',34.1135,136.2465,'アオリイカ・アジ・カマス・オオモンハタ',3.5,-0.10,0.86,'尾鷲湾北側の好漁港。水深がありロックフィッシュ・エギング実績高。'],
+      ['mi_23','尾鷲港','三重県尾鷲市','salt',34.0725,136.2015,'アオリイカ・アジ・カマス・青物・根魚',4.2,-0.11,0.85,'黒潮の恩恵を受ける深場港。冬でも大型アオリイカやカマスが狙える。'],
+      ['mi_24','賀田湾','三重県尾鷲市','salt',33.9725,136.1915,'アオリイカ・アジ・キス・ハタ類',3.0,-0.11,0.85,'穏やかな内湾でキスからエギング・ロックフィッシュまで幅広く狙える。'],
+      ['mi_25','熊野(木本・七里御浜)','三重県熊野市','salt',33.8750,136.0850,'青物(ブリ・カンパチ)・ヒラメ・マゴチ・メッキ',2.0,-0.12,0.84,'足元から急深の砂礫海岸。ショアジギングの聖地として有名。'],
+      ['mi_26','鵜殿港','三重県紀宝町','salt',33.7365,136.0215,'メッキ・シーバス・チヌ・アオリイカ・青物',2.8,-0.12,0.84,'熊野川河口に位置する三重県最南端の港。メッキ・ヒラスズキ実績高。'],
+
+      // --- 岐阜県 (8・淡水/バス) ---
+      ['gf_01','大江川','岐阜県海津市','fresh',35.1745,136.6525,'ブラックバス・ブルーギル・雷魚',0.6,0.0,0.15,'五三川と並ぶ中部おかっぱりバスの聖地。水門・橋脚・護岸変化が狙い目。'],
+      ['gf_02','五三川','岐阜県海津市・養老町','fresh',35.2215,136.6320,'ブラックバス・ブルーギル・ナマズ',0.7,0.0,0.15,'東海エリア屈指の超人気バスフィールド。足場が良く冬は細江が定番。'],
+      ['gf_03','長良川中流','岐阜県岐阜市・大垣市','fresh',35.3310,136.6915,'ブラックバス・スモールマウス・ナマズ',0.8,0.0,0.15,'流れが強くパワフルな川バスが狙える。テトラ帯・ワンドが好ポイント。'],
+      ['gf_04','長良川河口堰上流','岐阜県海津市・桑名市','fresh',35.1185,136.6835,'ブラックバス・シーバス・ナマズ',1.2,0.04,0.35,'堰上流の広大な河川エリア。流れのヨレや消波ブロックが狙い目。'],
+      ['gf_05','木曽川(笠松〜犬山)','岐阜県笠松町・各務原市','fresh',35.3665,136.7685,'ブラックバス・スモールマウス・ナマズ',0.9,0.0,0.15,'川島周辺は岩盤とワンドが絡み、強い流れに着くバスが狙える。'],
+      ['gf_06','揖斐川','岐阜県大垣市・安八町','fresh',35.3440,136.6550,'ブラックバス・ナマズ・コイ',0.7,0.0,0.15,'クリア寄りの水質でサイトフィッシングも楽しめる大型河川。'],
+      ['gf_07','津屋川(養老)','岐阜県養老町・海津市','fresh',35.2445,136.5915,'ブラックバス・ナマズ・コイ',0.5,0.0,0.15,'湧水が多くクリアな水質。シェードやウィード絡みのバスが狙い目。'],
+      ['gf_08','杭瀬川(大垣)','岐阜県大垣市','fresh',35.3465,136.5985,'ブラックバス・ナマズ・ライギョ',0.5,0.0,0.15,'大垣市街を流れる中規模河川。堰下や橋脚周りのピン打ちが有効。'],
+
+      // --- 静岡＆全国主要BI拠点 (13) ---
+      ['sz_01','浜名湖(今切口)','静岡県湖西市','salt',34.6855,137.5995,'クロダイ・シーバス・アジ・サバ・ヒラメ・カサゴ',3.6,-0.08,0.91,'遠州灘と浜名湖を結ぶ今切口。潮が非常に速く魚種・魚影トップクラス。'],
+      ['sz_02','弁天島海浜公園','静岡県浜松市中央区','salt',34.6915,137.6055,'クロダイ・キビレ・シーバス・ハゼ・キス',1.6,-0.07,0.92,'JR弁天島駅すぐの好アクセス。干潮時の前打ちやハゼ・キビレ実績高。'],
+      ['sz_03','新居海釣公園','静岡県湖西市','salt',34.6825,137.5965,'クロダイ・アジ・サバ・ヒラメ・カサゴ',3.5,-0.08,0.91,'T字堤防が並ぶ人気施設。駐車場・トイレ完備でファミリーにも安心。'],
+      ['sz_04','福田港','静岡県磐田市','salt',34.6565,137.7895,'アジ・サバ・クロダイ・ヒラメ・タチウオ',2.8,-0.09,0.88,'遠州灘に面した大型漁港。渚の交流館隣接で設備も充実。'],
+      ['sz_05','御前崎港','静岡県御前崎市','salt',34.6065,138.2215,'アジ・サバ・青物・クロダイ・アオリイカ・タチウオ',3.8,-0.11,0.86,'駿河湾と遠州灘の境に位置する全国屈指の人気港。回遊魚抜群。'],
+      ['sz_06','焼津港','静岡県焼津市','salt',34.8665,138.3315,'タチウオ・アジ・サバ・青物・クロダイ',3.6,-0.11,0.86,'駿河湾西岸の大型港。ふぃしゅーな焼津など整備された釣り場あり。'],
+      ['sz_07','清水港','静岡県静岡市清水区','salt',35.0085,138.4945,'クロダイ・タチウオ・アジ・アオリイカ・シーバス',4.0,-0.11,0.86,'水深があり秋のタチウオや通年のクロダイ団子釣りが有名。'],
+      ['sz_08','沼津港','静岡県沼津市','salt',35.0835,138.8565,'アジ・サバ・ソーダガツオ・タチウオ・アオリイカ',4.2,-0.12,0.85,'駿河湾最奥の急深港。回遊魚の群れが接岸しやすい一級ポイント。'],
+      ['jp_01','横浜港(大黒海づり施設)','神奈川県横浜市鶴見区','salt',35.4515,139.6835,'シーバス・クロダイ・アジ・サバ・タチウオ・青物',5.0,-0.15,0.88,'東京湾を代表する海釣り施設。水深10m超で大型シーバス・青物実績高。'],
+      ['jp_02','若洲海浜公園(東京)','東京都江東区','salt',35.6195,139.8365,'シーバス・クロダイ・アジ・サッパ・カサゴ',2.6,-0.15,0.88,'東京ゲートブリッジ下の人気釣り場。人工磯と防波堤で多彩な釣り。'],
+      ['jp_03','明石港(明石海浜ベランダ)','兵庫県明石市','salt',34.6415,134.9915,'マダイ・青物・アオリイカ・タコ・メバル・アジ',3.6,0.18,0.75,'激流・明石海峡の玄関口。マダイ・青物・明石ダコなど魚影抜群。'],
+      ['jp_04','平磯海づり公園(神戸)','兵庫県神戸市垂水区','salt',34.6245,135.0665,'マダイ・青物・アジ・サバ・メバル・ガシラ',3.8,0.16,0.78,'東西1.4kmの広大な海釣り公園。明石海峡の潮流が効く好釣り場。'],
+      ['jp_05','大阪南港魚つり園','大阪府大阪市住之江区','salt',34.6115,135.4015,'チヌ・シーバス・アジ・サバ・タチウオ・青物',4.5,0.12,0.82,'大阪湾の無料開放海釣り施設。スリットケーソン構造でチヌ・シーバス濃い。']
+    ];
+
+    // 50 Additional Tide Graph BI Regional Coastal Ports (5 packs x 10 ports)
+    var BI_REGIONAL_PACKS = [
+      {
+        id: 'kanto', label: '関東パック', count: 10,
+        ports: [
+          ['pk_kt01','千葉港','千葉県千葉市中央区','salt',35.6015,140.1015,'シーバス・クロダイ・ハゼ・アジ',2.8,-0.14,0.88],
+          ['pk_kt02','木更津港','千葉県木更津市','salt',35.3785,139.9115,'シーバス・クロダイ・アジ・シロギス',2.6,-0.15,0.88],
+          ['pk_kt03','館山港','千葉県館山市','salt',34.9915,139.8465,'アジ・サバ・ソウダガツオ・アオリイカ',3.2,-0.16,0.84],
+          ['pk_kt04','勝浦港','千葉県勝浦市','salt',35.1445,140.3145,'アジ・カマス・アオリイカ・青物',3.4,-0.18,0.82],
+          ['pk_kt05','銚子港','千葉県銚子市','salt',35.7345,140.8565,'アジ・イワシ・ヒラメ・シーバス',3.0,-0.20,0.80],
+          ['pk_kt06','鹿島港','茨城県神栖市','salt',35.9185,140.6965,'アジ・イワシ・ヒラメ・クロダイ・青物',3.8,-0.21,0.78],
+          ['pk_kt07','大洗港','茨城県大洗町','salt',36.3085,140.5765,'アジ・カレイ・ヒラメ・シーバス・メバル',3.2,-0.22,0.78],
+          ['pk_kt08','江の島','神奈川県藤沢市','salt',35.2985,139.4855,'アジ・サバ・イナダ・クロダイ・カマス',3.2,-0.15,0.84],
+          ['pk_kt09','三崎港','神奈川県三浦市','salt',35.1385,139.6165,'アジ・メバル・カサゴ・アオリイカ・青物',3.6,-0.16,0.84],
+          ['pk_kt10','小田原港','神奈川県小田原市','salt',35.2415,139.1515,'アジ・サバ・イナダ・アオリイカ・カマス',3.8,-0.14,0.84]
+        ]
+      },
+      {
+        id: 'kansai', label: '関西パック', count: 10,
+        ports: [
+          ['pk_ks01','泉大津','大阪府泉大津市','salt',34.5065,135.3915,'タチウオ・青物・チヌ・アジ・シーバス',3.6,0.12,0.82],
+          ['pk_ks02','貝塚','大阪府貝塚市','salt',34.4485,135.3385,'タチウオ・青物・アジ・チヌ・ガシラ',3.4,0.12,0.82],
+          ['pk_ks03','和歌山港','和歌山県和歌山市','salt',34.2135,135.1435,'タチウオ・チヌ・シーバス・アジ・青物',3.6,0.10,0.84],
+          ['pk_ks04','雑賀崎','和歌山県和歌山市','salt',34.1885,135.1465,'アジ・タチウオ・アオリイカ・ガシラ',3.2,0.10,0.84],
+          ['pk_ks05','白浜','和歌山県白浜町','salt',33.6865,135.3565,'アオリイカ・グレ・アジ・カマス・ハタ',3.4,0.06,0.84],
+          ['pk_ks06','串本','和歌山県串本町','salt',33.4685,135.7815,'アオリイカ・アジ・カマス・青物・グレ',3.8,0.02,0.84],
+          ['pk_ks07','洲本港','兵庫県洲本市','salt',34.3415,134.9035,'タチウオ・アジ・アオリイカ・チヌ・メバル',3.2,0.14,0.80],
+          ['pk_ks08','岩屋港','兵庫県淡路市','salt',34.5885,135.0215,'アジ・メバル・アオリイカ・青物・タコ',3.6,0.17,0.76],
+          ['pk_ks09','舞鶴港','京都府舞鶴市','salt',35.4765,135.3865,'アジ・アオリイカ・チヌ・サゴシ・根魚',3.4,0.35,0.28],
+          ['pk_ks10','宮津港','京都府宮津市','salt',35.5385,135.1965,'アジ・アオリイカ・チヌ・サゴシ・キス',3.0,0.36,0.28]
+        ]
+      },
+      {
+        id: 'chushikoku', label: '中国・四国パック', count: 10,
+        ports: [
+          ['pk_cs01','宇野港','岡山県玉野市','salt',34.4915,133.9515,'チヌ・シーバス・メバル・カサゴ・アオリイカ',3.2,0.28,0.95],
+          ['pk_cs02','尾道','広島県尾道市','salt',34.4065,133.2035,'チヌ・シーバス・アコウ・メバル・アジ',3.0,0.30,1.10],
+          ['pk_cs03','広島港','広島県広島市南区','salt',34.3515,132.4565,'チヌ・シーバス・アジ・メバル・タチウオ',3.4,0.26,1.18],
+          ['pk_cs04','下関','山口県下関市','salt',33.9565,130.9415,'アジ・サバ・シーバス・チヌ・アオリイカ',3.6,0.22,1.05],
+          ['pk_cs05','境港','鳥取県境港市','salt',35.5465,133.2265,'アジ・サゴシ・シーバス・チヌ・アオリイカ',3.2,0.38,0.26],
+          ['pk_cs06','高松港','香川県高松市','salt',34.3545,134.0465,'チヌ・シーバス・メバル・アジ・アオリイカ',3.2,0.28,0.96],
+          ['pk_cs07','鳴門','徳島県鳴門市','salt',34.2365,134.6365,'マダイ・青物・メバル・アオリイカ・チヌ',3.8,0.12,0.82],
+          ['pk_cs08','小松島','徳島県小松島市','salt',34.0065,134.5965,'タチウオ・アジ・チヌ・シーバス・アオリイカ',3.2,0.10,0.84],
+          ['pk_cs09','高知港','高知県高知市','salt',33.5015,133.5665,'チヌ・シーバス・アジ・アオリイカ・青物',3.4,0.06,0.86],
+          ['pk_cs10','宇和島港','愛媛県宇和島市','salt',33.2265,132.5565,'アオリイカ・アジ・マダイ・カワハギ・ハタ',3.6,0.12,0.94]
+        ]
+      },
+      {
+        id: 'kyushu', label: '九州・沖縄パック', count: 10,
+        ports: [
+          ['pk_ky01','博多港','福岡県福岡市中央区','salt',33.6015,130.3965,'シーバス・チヌ・アジ・タチウオ・サゴシ',3.4,0.25,0.92],
+          ['pk_ky02','門司港','福岡県北九州市門司区','salt',33.9465,130.9615,'アジ・サバ・シーバス・チヌ・タチウオ',3.6,0.22,1.05],
+          ['pk_ky03','唐津港','佐賀県唐津市','salt',33.4685,129.9615,'アオリイカ・アジ・チヌ・シーバス・キス',3.0,0.24,0.96],
+          ['pk_ky04','長崎港','長崎県長崎市','salt',32.7385,129.8685,'アジ・アオリイカ・チヌ・タチウオ・ハタ',3.8,0.18,1.15],
+          ['pk_ky05','天草','熊本県天草市','salt',32.4565,130.1965,'アオリイカ・アジ・チヌ・マダイ・根魚',3.4,0.20,1.25],
+          ['pk_ky06','大分港','大分県大分市','salt',33.2515,131.6065,'アジ・サバ・タチウオ・チヌ・アオリイカ',3.6,0.16,0.98],
+          ['pk_ky07','宮崎港','宮崎県宮崎市','salt',31.9165,131.4615,'アジ・ヒラメ・シーバス・チヌ・青物',3.2,0.08,0.88],
+          ['pk_ky08','鹿児島港','鹿児島県鹿児島市','salt',31.5885,130.5665,'マダイ・カンパチ・アジ・アオリイカ',5.0,0.14,1.12],
+          ['pk_ky09','那覇港','沖縄県那覇市','salt',26.2165,127.6665,'ガーラ・タマン・ミーバイ・アオリイカ',3.8,0.10,0.95],
+          ['pk_ky10','石垣港','沖縄県石垣市','salt',24.3365,124.1565,'ガーラ・タマン・ミーバイ・アオリイカ',3.6,0.12,0.92]
+        ]
+      },
+      {
+        id: 'north', label: '北陸・東北・北海道パック', count: 10,
+        ports: [
+          ['pk_nt01','敦賀港','福井県敦賀市','salt',35.6765,136.0715,'アジ・サゴシ・アオリイカ・チヌ・根魚',3.6,0.34,0.26],
+          ['pk_nt02','三国港','福井県坂井市','salt',36.2165,136.1365,'アジ・サゴシ・シーバス・チヌ・アオリイカ',3.4,0.35,0.26],
+          ['pk_nt03','金沢港','石川県金沢市','salt',36.6165,136.6065,'アジ・サゴシ・シーバス・チヌ・キジハタ',3.4,0.36,0.26],
+          ['pk_nt04','富山港','富山県富山市','salt',36.7615,137.2265,'アジ・アオリイカ・クロダイ・キジハタ',3.8,0.36,0.26],
+          ['pk_nt05','新潟港','新潟県新潟市中央区','salt',37.9365,139.0465,'アジ・サゴシ・シーバス・クロダイ・イナダ',3.4,0.38,0.28],
+          ['pk_nt06','酒田港','山形県酒田市','salt',38.9265,139.8165,'アジ・シーバス・クロダイ・青物・根魚',3.4,0.39,0.28],
+          ['pk_nt07','塩釜港','宮城県塩竈市','salt',38.3165,141.0315,'アイナメ・メバル・カレイ・ハゼ・シーバス',3.2,-0.24,0.74],
+          ['pk_nt08','八戸港','青森県八戸市','salt',40.5315,141.5365,'サバ・イワシ・アイナメ・ソイ・カレイ',3.6,-0.26,0.72],
+          ['pk_nt09','函館港','北海道函館市','salt',41.7715,140.7165,'ソイ・アイナメ・サバ・ホッケ・イカ',3.8,-0.25,0.60],
+          ['pk_nt10','小樽港','北海道小樽市','salt',43.2065,141.0065,'ホッケ・ソイ・ガヤ・カレイ・サバ',3.6,0.40,0.24]
+        ]
+      }
+    ];
+
+    var CORE_SPOTS = RAW_CORE_SPOTS.map(function (r) {
+      return {
+        id: r[0], name: r[1], pref: r[2], cat: r[3], lat: r[4], lng: r[5],
+        target: r[6], depthBase: r[7], tideOffset: r[8], tideAmp: r[9],
+        note: r[10], isBI: true, isUser: false, isPack: false
+      };
+    });
+
+    /* ================================================================
+       4. APP STATE & PERSISTENCE
+       ================================================================ */
+    var K_USER_SPOTS = 'tl_v17_user_spots';
+    var K_CATCHES = 'tl_v17_catches';
+    var K_ACTIVE_PACKS = 'tl_v17_active_packs';
+
+    var userSpots = loadJSON(K_USER_SPOTS, []);
+    var catches = loadJSON(K_CATCHES, []);
+    var activePackIds = loadJSON(K_ACTIVE_PACKS, []);
+
+    var activeFilter = 'all';
+    var selectedSpot = null;
+    var addSpotMode = false;
+    var nearbyRadiusKm = 10;
+    var nearbyCenter = null;
+    var lastSearchResults = [];
+    var lastNearbyCandidates = [];
+    var selectedDayIndex = 0;
+    var currentForecastDays = [];
+
+    var map = null, tileLayer = null, spotsLayer = null, searchLayer = null, nearbyLayer = null, circleLayer = null;
+    var mapEngineMode = 'INIT';
+    var tileIndex = 0;
+    var tileErrorCount = 0;
+    var canvasMap = null;
+
+    var TILES = [
+      { name: 'ダーク地図', url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', attr: '&copy; OSM &copy; CARTO', subdomains: 'abcd' },
+      { name: '地理院標準', url: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', attr: '国土地理院' },
+      { name: '航空写真', url: 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', attr: '国土地理院' },
+      { name: 'OSM標準', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attr: '&copy; OpenStreetMap' }
+    ];
+
+    function getPackSpots() {
+      var list = [];
+      BI_REGIONAL_PACKS.forEach(function (pk) {
+        if (activePackIds.indexOf(pk.id) === -1) return;
+        pk.ports.forEach(function (p) {
+          list.push({
+            id: p[0], name: p[1], pref: p[2], cat: p[3], lat: p[4], lng: p[5],
+            target: p[6], depthBase: p[7], tideOffset: p[8], tideAmp: p[9],
+            note: 'タイドグラフBI収録港（' + pk.label + '）',
+            isBI: true, isUser: false, isPack: true
+          });
+        });
+      });
+      return list;
+    }
+
+    function getAllSpots() { return CORE_SPOTS.concat(getPackSpots()).concat(userSpots); }
+
+    function getFilteredSpots() {
+      var q = ($('searchInput') ? $('searchInput').value : '').trim().toLowerCase();
+      return getAllSpots().filter(function (s) {
+        if (activeFilter === 'salt' && s.cat !== 'salt') return false;
+        if (activeFilter === 'fresh' && s.cat !== 'fresh') return false;
+        if (activeFilter === 'user' && !s.isUser) return false;
+        if (q && s.name.toLowerCase().indexOf(q) === -1 && s.pref.toLowerCase().indexOf(q) === -1) return false;
+        return true;
+      });
+    }
+
+    /* ================================================================
+       5. FLOATING WINDOW MANAGER (Drag, Collapse, Reset, Z-Index)
+       ================================================================ */
+    var topZ = 1210;
+    var WIN_DEFAULTS = {
+      detailWin:    { top: 132, left: 10 },
+      searchWin:    { top: 132, left: 10 },
+      nearbyWin:    { top: 136, left: 14 },
+      portPackWin:  { top: 128, left: 12 },
+      spotFormWin:  { top: 120, left: 10 },
+      catchFormWin: { top: 128, left: 16 },
+      settingsWin:  { top: 124, left: 12 }
+    };
+
+    function clampWindow(win) {
+      if (!win) return;
+      var r = win.getBoundingClientRect();
+      var maxL = Math.max(8, window.innerWidth - Math.min(r.width || 320, window.innerWidth - 16) - 8);
+      var maxT = Math.max(8, window.innerHeight - 52);
+      var l = parseFloat(win.style.left) || 10;
+      var t = parseFloat(win.style.top) || 120;
+      win.style.left = Math.min(Math.max(8, l), maxL) + 'px';
+      win.style.top = Math.min(Math.max(8, t), maxT) + 'px';
+    }
+
+    function resetWindowPos(id) {
+      var win = $(id);
+      if (!win) return;
+      var def = WIN_DEFAULTS[id] || { top: 124, left: 10 };
+      win.style.top = def.top + 'px';
+      win.style.left = def.left + 'px';
+      win.classList.remove('minimized');
+      var minBtn = win.querySelector('[data-min]');
+      if (minBtn) minBtn.textContent = '−';
+      clampWindow(win);
+    }
+
+    function openWindow(id, resetPos) {
+      var win = $(id);
+      if (!win) return;
+      win.classList.remove('hidden');
+      win.style.zIndex = String(++topZ);
+      if (resetPos || !win.style.top) resetWindowPos(id);
+      else clampWindow(win);
+    }
+
+    function closeWindow(id) { var win = $(id); if (win) win.classList.add('hidden'); }
+
+    function setMinimized(id, min) {
+      var win = $(id);
+      if (!win) return;
+      if (min === undefined) win.classList.toggle('minimized');
+      else win.classList.toggle('minimized', !!min);
+      var btn = win.querySelector('[data-min]');
+      if (btn) btn.textContent = win.classList.contains('minimized') ? '＋' : '−';
+    }
+
+    function initWindows() {
+      document.querySelectorAll('.tl-window').forEach(function (win) {
+        win.addEventListener('pointerdown', function () { win.style.zIndex = String(++topZ); });
+      });
+      document.querySelectorAll('[data-close]').forEach(function (btn) {
+        btn.addEventListener('click', function () { closeWindow(btn.getAttribute('data-close')); });
+      });
+      document.querySelectorAll('[data-min]').forEach(function (btn) {
+        btn.addEventListener('click', function () { setMinimized(btn.getAttribute('data-min')); });
+      });
+      document.querySelectorAll('[data-reset]').forEach(function (btn) {
+        btn.addEventListener('click', function () { resetWindowPos(btn.getAttribute('data-reset')); });
+      });
+
+      document.querySelectorAll('[data-drag]').forEach(function (hdr) {
+        var winId = hdr.getAttribute('data-drag');
+        var dragging = false, sx = 0, sy = 0, sl = 0, st = 0, lastTap = 0;
+
+        hdr.addEventListener('pointerdown', function (e) {
+          if (e.target.closest('button')) return;
+          var now = Date.now();
+          if (now - lastTap < 300) { resetWindowPos(winId); lastTap = 0; return; }
+          lastTap = now;
+          var win = $(winId);
+          if (!win) return;
+          dragging = true;
+          win.style.zIndex = String(++topZ);
+          sx = e.clientX; sy = e.clientY;
+          sl = parseFloat(win.style.left) || win.getBoundingClientRect().left;
+          st = parseFloat(win.style.top) || win.getBoundingClientRect().top;
+          if (hdr.setPointerCapture) { try { hdr.setPointerCapture(e.pointerId); } catch (err) {} }
+        });
+
+        hdr.addEventListener('pointermove', function (e) {
+          if (!dragging) return;
+          var win = $(winId);
+          if (!win) return;
+          win.style.left = (sl + (e.clientX - sx)) + 'px';
+          win.style.top = (st + (e.clientY - sy)) + 'px';
+          clampWindow(win);
+        });
+
+        hdr.addEventListener('pointerup', function () { dragging = false; });
+        hdr.addEventListener('pointercancel', function () { dragging = false; });
+      });
+
+      window.addEventListener('resize', function () {
+        document.querySelectorAll('.tl-window:not(.hidden)').forEach(clampWindow);
+        if (map && map.invalidateSize) map.invalidateSize();
+        if (canvasMap) canvasMap.resize();
+      });
+    }
+
+    /* ================================================================
+       6. MAP ENGINE (Leaflet + Tile Auto Fallback + Canvas Fallback)
+       ================================================================ */
+    function applyMapTile() {
+      if (!map || typeof window.L === 'undefined') return;
+      var t = TILES[tileIndex];
+      tileErrorCount = 0;
+      if (tileLayer) map.removeLayer(tileLayer);
+      var opts = { attribution: t.attr, maxZoom: 18 };
+      if (t.subdomains) opts.subdomains = t.subdomains;
+      tileLayer = window.L.tileLayer(t.url, opts).addTo(map);
+      setText('cycleLayerBtn', '🗺️ ' + t.name);
+
+      tileLayer.on('tileerror', function () {
+        tileErrorCount++;
+        if (tileErrorCount === 4 && tileIndex !== 3) {
+          tileIndex = 3;
+          applyMapTile();
+          showToast('タイル取得失敗のためOSMへ自動切替しました');
+        }
+      });
+    }
+
+    function mapFlyTo(lat, lng, zoom) {
+      if (map) { map.flyTo([lat, lng], zoom || 13, { duration: 0.5 }); }
+      else if (canvasMap) { canvasMap.setCenter(lat, lng, zoom || 11); }
+    }
+
+    function mapGetCenter() {
+      if (map) return map.getCenter();
+      if (canvasMap) return { lat: canvasMap.centerLat, lng: canvasMap.centerLng };
+      return { lat: 34.85, lng: 136.95 };
+    }
+
+    function renderSpotMarkers() {
+      var all = getAllSpots();
+      var filtered = getFilteredSpots();
+      setText('spotCountBadge', filtered.length + '/' + all.length + '件');
+      setText('diagSpotTotal', String(all.length));
+
+      if (map && spotsLayer && typeof window.L !== 'undefined') {
+        spotsLayer.clearLayers();
+        filtered.forEach(function (s) {
+          var cls = s.isUser ? 'tl-pin-user' : (s.isPack ? 'tl-pin-pack' : (s.cat === 'salt' ? 'tl-pin-salt' : 'tl-pin-fresh'));
+          var icon = window.L.divIcon({ className: '', html: '<div class="tl-pin ' + cls + '"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
+          var m = window.L.marker([s.lat, s.lng], { icon: icon }).addTo(spotsLayer);
+          m.bindTooltip(esc(s.name), { direction: 'top', offset: [0, -8] });
+          m.on('click', function () { openSpotDetail(s); });
+        });
+      } else if (canvasMap) {
+        canvasMap.draw();
+      }
+    }
+
+    function updateClearBtnVisibility() {
+      var hasAny = lastSearchResults.length > 0 || lastNearbyCandidates.length > 0 ||
+                   (circleLayer && circleLayer.getLayers().length > 0);
+      var btn = $('clearCandidatesBtn');
+      if (btn) btn.classList.toggle('hidden', !hasAny);
+    }
+
+    function clearCandidatePins() {
+      if (searchLayer) searchLayer.clearLayers();
+      if (nearbyLayer) nearbyLayer.clearLayers();
+      if (circleLayer) circleLayer.clearLayers();
+      lastSearchResults = [];
+      lastNearbyCandidates = [];
+      if (canvasMap) canvasMap.draw();
+      updateClearBtnVisibility();
+      showToast('候補ピンと範囲サークルをクリアしました');
+    }
+
+    function initLeafletMap() {
+      try {
+        mapEngineMode = 'LEAFLET';
+        map = window.L.map('map', { zoomControl: false, attributionControl: false }).setView([34.84, 136.95], 9);
+        applyMapTile();
+        spotsLayer = window.L.layerGroup().addTo(map);
+        searchLayer = window.L.layerGroup().addTo(map);
+        nearbyLayer = window.L.layerGroup().addTo(map);
+        circleLayer = window.L.layerGroup().addTo(map);
+
+        map.on('click', function (e) {
+          if (!addSpotMode) return;
+          setAddSpotMode(false);
+          openSpotForm({ lat: Number(e.latlng.lat.toFixed(5)), lng: Number(e.latlng.lng.toFixed(5)) });
+        });
+
+        renderSpotMarkers();
+        map.invalidateSize();
+        setTimeout(function () { if (map) map.invalidateSize(); }, 250);
+        setTimeout(function () { if (map) map.invalidateSize(); }, 900);
+        updateDiagnostics();
+      } catch (e) {
+        reportError('Leaflet Init: ' + e.message);
+        initCanvasFallbackMap();
+      }
+    }
+
+    function initCanvasFallbackMap() {
+      mapEngineMode = 'CANVAS_FALLBACK';
+      var container = $('map');
+      if (!container) return;
+      container.innerHTML = '';
+      var cv = document.createElement('canvas');
+      cv.style.cssText = 'width:100%;height:100%;display:block;touch-action:none;';
+      container.appendChild(cv);
+      var ctx = cv.getContext('2d');
+
+      var state = {
+        centerLat: 34.84, centerLng: 136.95, zoom: 8.5,
+        dragging: false, sx: 0, sy: 0, moved: false,
+        resize: function () {
+          var dpr = window.devicePixelRatio || 1;
+          cv.width = Math.max(300, container.clientWidth) * dpr;
+          cv.height = Math.max(300, container.clientHeight) * dpr;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          state.draw();
+        },
+        setCenter: function (lat, lng, z) {
+          state.centerLat = lat; state.centerLng = lng;
+          if (z) state.zoom = z;
+          state.draw();
+        },
+        project: function (lat, lng) {
+          var w = container.clientWidth, h = container.clientHeight;
+          var scale = Math.pow(2, state.zoom) * 0.48;
+          return {
+            x: w / 2 + (lng - state.centerLng) * scale * Math.cos(state.centerLat * Math.PI / 180),
+            y: h / 2 - (lat - state.centerLat) * scale
+          };
+        },
+        unproject: function (x, y) {
+          var w = container.clientWidth, h = container.clientHeight;
+          var scale = Math.pow(2, state.zoom) * 0.48;
+          return {
+            lat: state.centerLat - (y - h / 2) / scale,
+            lng: state.centerLng + (x - w / 2) / (scale * Math.cos(state.centerLat * Math.PI / 180))
+          };
+        },
+        draw: function () {
+          var w = container.clientWidth, h = container.clientHeight;
+          ctx.fillStyle = '#080808';
+          ctx.fillRect(0, 0, w, h);
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+          ctx.lineWidth = 1;
+          for (var gx = 0; gx < w; gx += 64) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke(); }
+          for (var gy = 0; gy < h; gy += 64) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
+
+          var spots = getFilteredSpots();
+          spots.forEach(function (s) {
+            var p = state.project(s.lat, s.lng);
+            if (p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20) return;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+            ctx.fillStyle = (s.cat === 'salt' || s.isUser) ? '#FFD600' : '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#000000';
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.font = '10px sans-serif';
+            ctx.fillText(s.name.slice(0, 9), p.x + 8, p.y + 3);
+          });
+
+          ctx.fillStyle = 'rgba(255,214,0,0.8)';
+          ctx.font = 'bold 10px monospace';
+          ctx.fillText('CANVAS MAP MODE (OFFLINE FALLBACK)', 12, h - 14);
+        }
+      };
+
+      cv.addEventListener('pointerdown', function (e) { state.dragging = true; state.moved = false; state.sx = e.clientX; state.sy = e.clientY; });
+      cv.addEventListener('pointermove', function (e) {
+        if (!state.dragging) return;
+        var dx = e.clientX - state.sx, dy = e.clientY - state.sy;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) state.moved = true;
+        var scale = Math.pow(2, state.zoom) * 0.48;
+        state.centerLng -= dx / (scale * Math.cos(state.centerLat * Math.PI / 180));
+        state.centerLat += dy / scale;
+        state.sx = e.clientX; state.sy = e.clientY;
+        state.draw();
+      });
+      cv.addEventListener('pointerup', function (e) {
+        state.dragging = false;
+        if (state.moved) return;
+        var rect = cv.getBoundingClientRect();
+        var x = e.clientX - rect.left, y = e.clientY - rect.top;
+        if (addSpotMode) {
+          var ll = state.unproject(x, y);
+          setAddSpotMode(false);
+          openSpotForm({ lat: Number(ll.lat.toFixed(5)), lng: Number(ll.lng.toFixed(5)) });
+          return;
+        }
+        var spots = getFilteredSpots();
+        for (var i = 0; i < spots.length; i++) {
+          var p = state.project(spots[i].lat, spots[i].lng);
+          if (Math.hypot(p.x - x, p.y - y) <= 16) { openSpotDetail(spots[i]); return; }
+        }
+      });
+      cv.addEventListener('wheel', function (e) {
+        e.preventDefault();
+        state.zoom = Math.max(5.5, Math.min(13.5, state.zoom + (e.deltaY < 0 ? 0.4 : -0.4)));
+        state.draw();
+      }, { passive: false });
+
+      canvasMap = state;
+      state.resize();
+      updateDiagnostics();
+    }
+
+    function waitForLeaflet(elapsedMs) {
+      if (typeof window.L !== 'undefined') { initLeafletMap(); return; }
+      if (elapsedMs >= 3200) { initCanvasFallbackMap(); return; }
+      setTimeout(function () { waitForLeaflet(elapsedMs + 200); }, 200);
+    }
+
+    /* ================================================================
+       7. REGIONAL BI PORT PACKS UI
+       ================================================================ */
+    function renderRegionalPackList() {
+      var el = $('regionalPackList');
+      if (!el) return;
+      var total = getAllSpots().length;
+      setText('packActiveCountBadge', total + ' スポット');
+      el.innerHTML = BI_REGIONAL_PACKS.map(function (pk) {
+        var active = activePackIds.indexOf(pk.id) !== -1;
+        return '<button type="button" class="pack-toggle-btn w-full rounded-xl p-2.5 border text-left transition ' +
+          (active ? 'bg-[#FFD600] text-black border-[#FFD600] font-bold' : 'bg-[#0e0e0e] text-white border-[#2a2a2a]') + '" data-pack="' + pk.id + '">' +
+          '<div class="flex items-center justify-between text-xs"><span>' + esc(pk.label) + '</span><span class="font-mono-num">' + (active ? '✓ 追加済み' : '＋' + pk.count + '港') + '</span></div>' +
+          '<div class="text-[10px] mt-0.5 truncate ' + (active ? 'text-black/80' : 'text-[#9e9e9e]') + '">' + pk.ports.map(function (p) { return p[1]; }).join('・') + '</div>' +
+        '</button>';
+      }).join('');
+
+      el.querySelectorAll('.pack-toggle-btn').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-pack');
+          var idx = activePackIds.indexOf(id);
+          if (idx === -1) activePackIds.push(id);
+          else activePackIds.splice(idx, 1);
+          saveJSON(K_ACTIVE_PACKS, activePackIds);
+          renderRegionalPackList();
+          renderSpotMarkers();
+          showToast('収録港を更新しました（現在 ' + getAllSpots().length + ' 箇所）');
+        });
+      });
+    }
+
+    /* ================================================================
+       8. 8-DAY TIDE, EXPECTATION & 0-100m DEPTH INLINE SVG
+       ================================================================ */
+    var JP_WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+
+    function calcMoonAge(dateObj) {
+      var synodic = 29.53058867;
+      var ref = Date.UTC(2000, 0, 6, 18, 14, 0);
+      var diffDays = (dateObj.getTime() - ref) / 86400000;
+      return Math.round((((diffDays % synodic) + synodic) % synodic) * 10) / 10;
+    }
+
+    function getTideNameFromMoonAge(age) {
+      var d = Math.round(age) % 30;
+      if (d <= 2 || (d >= 14 && d <= 17) || d >= 29) return '大潮';
+      if ((d >= 3 && d <= 6) || (d >= 12 && d <= 13) || (d >= 18 && d <= 21) || (d >= 27 && d <= 28)) return '中潮';
+      if ((d >= 7 && d <= 9) || (d >= 22 && d <= 24)) return '小潮';
+      if (d === 10 || d === 25) return '長潮';
+      return '若潮';
+    }
+
+    function wxCodeToIcon(code) {
+      if (code === 0) return '☀️';
+      if (code <= 3) return '⛅';
+      if (code <= 48) return '🌫️';
+      if (code <= 67) return '🌧️';
+      if (code <= 77) return '❄️';
+      return '⛈️';
+    }
+
+    function build8DayForecast(spot, apiData) {
+      var days = [];
+      var baseDate = new Date();
+      baseDate.setHours(0, 0, 0, 0);
+      var tAmp = Number(spot.tideAmp) || 1.0;
+      var tOff = Number(spot.tideOffset) || 0.0;
+
+      for (var dIdx = 0; dIdx < 8; dIdx++) {
+        var dt = new Date(baseDate.getTime() + dIdx * 86400000);
+        var mAge = calcMoonAge(new Date(dt.getTime() + 12 * 3600000));
+        var tideName = getTideNameFromMoonAge(mAge);
+        var moonFactor = tideName === '大潮' ? 1.0 : (tideName === '中潮' ? 0.8 : (tideName === '若潮' ? 0.65 : 0.52));
+        var amp = moonFactor * tAmp;
+
+        var srStr = '06:45', ssStr = '16:45', srHr = 6.75, ssHr = 16.75;
+        if (apiData && apiData.daily && apiData.daily.sunrise && apiData.daily.sunrise[dIdx]) {
+          srStr = apiData.daily.sunrise[dIdx].slice(11, 16);
+          ssStr = apiData.daily.sunset[dIdx].slice(11, 16);
+          var srP = srStr.split(':'), ssP = ssStr.split(':');
+          srHr = Number(srP[0]) + Number(srP[1]) / 60;
+          ssHr = Number(ssP[0]) + Number(ssP[1]) / 60;
+        }
+
+        var labels = [], tide = [], score = [], temps = [], winds = [], wcodes = [], flows = [];
+        var dayPhase = (mAge * 0.425) + tOff + (spot.lng * 0.04);
+
+        for (var h = 0; h < 24; h++) {
+          var idx = dIdx * 24 + h;
+          labels.push((h < 10 ? '0' : '') + h + ':00');
+          var tVal = Math.round((115 + 78 * amp * Math.sin((h / 12.42) * Math.PI * 2 + dayPhase) + 18 * amp * Math.cos((h / 24) * Math.PI * 2)) * 10) / 10;
+          tide.push(tVal);
+
+          var prevT = 115 + 78 * amp * Math.sin(((h - 1) / 12.42) * Math.PI * 2 + dayPhase) + 18 * amp * Math.cos(((h - 1) / 24) * Math.PI * 2);
+          var deltaT = tVal - prevT;
+          var tideMove = Math.min(34, Math.abs(deltaT) * 1.45);
+          var isMorning = Math.abs(h - srHr) <= 1.5;
+          var isEvening = Math.abs(h - ssHr) <= 1.5;
+          var mazumeBonus = (isMorning || isEvening) ? 28 : (h >= 20 || h <= 4 ? 15 : 8);
+
+          var temp = (apiData && apiData.hourly && apiData.hourly.temperature_2m && apiData.hourly.temperature_2m[idx] != null)
+            ? Number(apiData.hourly.temperature_2m[idx]) : (11 + 5 * Math.sin(((h - 6) / 24) * Math.PI * 2));
+          var wind = (apiData && apiData.hourly && apiData.hourly.wind_speed_10m && apiData.hourly.wind_speed_10m[idx] != null)
+            ? Number(apiData.hourly.wind_speed_10m[idx]) : (2.4 + ((h + dIdx) % 4) * 0.7);
+          var pres = (apiData && apiData.hourly && apiData.hourly.surface_pressure && apiData.hourly.surface_pressure[idx] != null)
+            ? Number(apiData.hourly.surface_pressure[idx]) : 1014;
+          var wc = (apiData && apiData.hourly && apiData.hourly.weather_code && apiData.hourly.weather_code[idx] != null)
+            ? Number(apiData.hourly.weather_code[idx]) : 1;
+
+          var windBonus = wind <= 3.5 ? 20 : (wind <= 6.0 ? 12 : 4);
+          var presBonus = (pres >= 1004 && pres <= 1018) ? 14 : 8;
+          var tideBonus = tideName === '大潮' ? 6 : (tideName === '中潮' ? 4 : 1);
+          var sc = Math.min(99, Math.max(15, Math.round(tideMove + mazumeBonus + windBonus + presBonus + tideBonus)));
+
+          score.push(sc);
+          temps.push(Math.round(temp * 10) / 10);
+          winds.push(Math.round(wind * 10) / 10);
+          wcodes.push(wc);
+          flows.push(deltaT >= 5 ? '上げ潮' : (deltaT <= -5 ? '下げ潮' : '潮止まり'));
+        }
+
+        var highs = [], lows = [];
+        for (var k = 1; k < 23; k++) {
+          if (tide[k] >= tide[k - 1] && tide[k] > tide[k + 1]) highs.push(labels[k] + '(' + Math.round(tide[k]) + 'cm)');
+          if (tide[k] <= tide[k - 1] && tide[k] < tide[k + 1]) lows.push(labels[k] + '(' + Math.round(tide[k]) + 'cm)');
+        }
+        var peakScore = Math.max.apply(null, score);
+        var peakHour = score.indexOf(peakScore);
+
+        days.push({
+          dIdx: dIdx,
+          shortLabel: (dt.getMonth() + 1) + '/' + dt.getDate() + '(' + JP_WEEKDAYS[dt.getDay()] + ')' + (dIdx === 0 ? ' 今日' : ''),
+          moonAge: mAge, tideName: tideName, sunrise: srStr, sunset: ssStr,
+          highs: highs.slice(0, 2).join(' / ') || '--', lows: lows.slice(0, 2).join(' / ') || '--',
+          peakHour: peakHour, peakScore: peakScore,
+          labels: labels, tide: tide, score: score, temps: temps, winds: winds, wcodes: wcodes, flows: flows
+        });
+      }
+      return days;
+    }
+
+    function renderTideSvg(d) {
+      var el = $('tideSvgContainer');
+      if (!el || !d) return;
+      var W = 340, H = 156, pL = 28, pR = 26, pT = 14, pB = 22;
+      var plotW = W - pL - pR, plotH = H - pT - pB;
+      var maxT = Math.max.apply(null, d.tide.concat([200]));
+      var minT = Math.min.apply(null, d.tide.concat([0]));
+      var spanT = Math.max(10, maxT - minT);
+
+      var bars = d.score.map(function (sc, h) {
+        var bw = (plotW / 24) - 2;
+        var x = pL + (h / 24) * plotW + 1;
+        var bh = (sc / 100) * plotH;
+        var y = pT + plotH - bh;
+        var isPeak = h === d.peakHour;
+        var fill = isPeak ? '#FFD600' : (sc >= 75 ? 'rgba(255,214,0,0.75)' : 'rgba(255,214,0,0.32)');
+        return '<rect class="tide-bar cursor-pointer" data-h="' + h + '" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + Math.max(3, bw).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2" fill="' + fill + '" />';
+      }).join('');
+
+      var pts = d.tide.map(function (v, h) {
+        var x = pL + ((h + 0.5) / 24) * plotW;
+        var y = pT + plotH - ((v - minT) / spanT) * plotH;
+        return x.toFixed(1) + ',' + y.toFixed(1);
+      }).join(' ');
+      var areaPts = (pL + (0.5 / 24) * plotW).toFixed(1) + ',' + (pT + plotH) + ' ' + pts + ' ' + (pL + (23.5 / 24) * plotW).toFixed(1) + ',' + (pT + plotH);
+
+      var nowLine = '';
+      if (d.dIdx === 0) {
+        var nowH = new Date().getHours() + new Date().getMinutes() / 60;
+        var nx = pL + (nowH / 24) * plotW;
+        nowLine = '<line x1="' + nx.toFixed(1) + '" y1="' + pT + '" x2="' + nx.toFixed(1) + '" y2="' + (pT + plotH) + '" stroke="#FFD600" stroke-width="1.5" stroke-dasharray="3 2" pointer-events="none" />';
+      }
+
+      var xLabels = [0, 6, 12, 18, 23].map(function (h) {
+        var x = pL + ((h + 0.5) / 24) * plotW;
+        return '<text x="' + x.toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle" fill="#9e9e9e" font-size="9" font-family="monospace">' + (h < 10 ? '0' : '') + h + 'h</text>';
+      }).join('');
+
+      el.innerHTML =
+        '<svg viewBox="0 0 ' + W + ' ' + H + '" class="w-full h-full">' +
+          '<line x1="' + pL + '" y1="' + pT + '" x2="' + (W - pR) + '" y2="' + pT + '" stroke="#2a2a2a" />' +
+          '<line x1="' + pL + '" y1="' + (pT + plotH / 2) + '" x2="' + (W - pR) + '" y2="' + (pT + plotH / 2) + '" stroke="#2a2a2a" stroke-dasharray="3 3" />' +
+          '<line x1="' + pL + '" y1="' + (pT + plotH) + '" x2="' + (W - pR) + '" y2="' + (pT + plotH) + '" stroke="#3a3a3a" />' +
+          bars +
+          '<polygon points="' + areaPts + '" fill="rgba(255,255,255,0.08)" pointer-events="none" />' +
+          '<polyline fill="none" stroke="#ffffff" stroke-width="2" points="' + pts + '" pointer-events="none" />' +
+          nowLine +
+          '<text x="2" y="' + (pT + 6) + '" fill="#ffffff" font-size="8" font-family="monospace">' + Math.round(maxT) + '</text>' +
+          '<text x="2" y="' + (pT + plotH) + '" fill="#9e9e9e" font-size="8" font-family="monospace">' + Math.round(minT) + '</text>' +
+          '<text x="' + (W - 2) + '" y="' + (pT + 6) + '" text-anchor="end" fill="#FFD600" font-size="8" font-family="monospace">100%</text>' +
+          '<text x="' + (W - 2) + '" y="' + (pT + plotH) + '" text-anchor="end" fill="#9e9e9e" font-size="8" font-family="monospace">0%</text>' +
+          xLabels +
+        '</svg>';
+
+      function showHourNote(h) {
+        setText('tideTacticalNote', '【' + d.labels[h] + '】潮位 ' + Math.round(d.tide[h]) + 'cm（' + d.flows[h] + '） / 期待値 ' + d.score[h] + '% / 風 ' + d.winds[h] + 'm');
+      }
+      el.querySelectorAll('.tide-bar').forEach(function (bar) {
+        var h = Number(bar.getAttribute('data-h'));
+        bar.addEventListener('click', function () { showHourNote(h); });
+        bar.addEventListener('mouseenter', function () { showHourNote(h); });
+      });
+    }
+
+    function buildDepthCurve(depthBase) {
+      var b = Number(depthBase) || 2.2;
+      var mult = [1.0, 1.25, 1.55, 1.9, 2.2, 2.45, 2.65, 2.8, 2.95, 3.05, 3.15];
+      return mult.map(function (m) { return Math.round(b * m * 10) / 10; });
+    }
+
+    function renderDepthSvg(spot) {
+      var el = $('depthSvgContainer');
+      if (!el || !spot) return;
+      var vals = buildDepthCurve(spot.depthBase);
+      var maxD = Math.max.apply(null, vals.concat([2]));
+      setText('depthShoreVal', vals[0].toFixed(1) + 'm');
+      setText('depthMaxVal', vals[vals.length - 1].toFixed(1) + 'm');
+      setText('depthAmpVal', '×' + (Number(spot.tideAmp) || 1.0).toFixed(2));
+      setText('depthBreakBadge', '主カケアガリ 20〜40m');
+
+      var W = 340, H = 160, pL = 30, pR = 14, pT = 16, pB = 24;
+      var plotW = W - pL - pR, plotH = H - pT - pB;
+
+      var pts = vals.map(function (v, i) {
+        return { x: pL + (i / 10) * plotW, y: pT + (v / (maxD * 1.12)) * plotH, v: v, dist: i * 10 };
+      });
+      var polyStr = pL + ',' + pT + ' ' + pts.map(function (p) { return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ') + ' ' + (pL + plotW) + ',' + pT;
+      var lineStr = pts.map(function (p) { return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ');
+
+      var dots = pts.map(function (p, i) {
+        return '<circle class="depth-pt cursor-pointer" data-i="' + i + '" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="4.5" fill="#FFD600" stroke="#000000" stroke-width="1.5" />';
+      }).join('');
+
+      var xLabels = [0, 2, 4, 6, 8, 10].map(function (i) {
+        return '<text x="' + pts[i].x.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" fill="#9e9e9e" font-size="9" font-family="monospace">' + (i * 10) + 'm</text>';
+      }).join('');
+
+      el.innerHTML =
+        '<svg viewBox="0 0 ' + W + ' ' + H + '" class="w-full h-full">' +
+          '<line x1="' + pL + '" y1="' + pT + '" x2="' + (W - pR) + '" y2="' + pT + '" stroke="#3a3a3a" />' +
+          '<line x1="' + pL + '" y1="' + (pT + plotH) + '" x2="' + (W - pR) + '" y2="' + (pT + plotH) + '" stroke="#2a2a2a" />' +
+          '<polygon points="' + polyStr + '" fill="rgba(255,214,0,0.18)" />' +
+          '<polyline fill="none" stroke="#FFD600" stroke-width="2.2" points="' + lineStr + '" />' +
+          dots +
+          '<text x="2" y="' + (pT + 4) + '" fill="#9e9e9e" font-size="8" font-family="monospace">0m</text>' +
+          '<text x="2" y="' + (pT + plotH) + '" fill="#FFD600" font-size="8" font-family="monospace">' + maxD.toFixed(1) + 'm</text>' +
+          xLabels +
+        '</svg>';
+
+      el.querySelectorAll('.depth-pt').forEach(function (c) {
+        c.addEventListener('click', function () {
+          var p = pts[Number(c.getAttribute('data-i'))];
+          setText('depthPointReadout', '岸から ' + p.dist + 'm 沖：水深 約 ' + p.v.toFixed(1) + 'm');
+        });
+      });
+    }
+
+    function renderDayTabs() {
+      var el = $('dayTabsContainer');
+      if (!el || !currentForecastDays.length) return;
+      el.innerHTML = currentForecastDays.map(function (d, i) {
+        var active = i === selectedDayIndex;
+        return '<button type="button" class="day-tab shrink-0 rounded-xl px-2.5 py-1.5 border text-left transition ' +
+          (active ? 'bg-[#FFD600] text-black border-[#FFD600] font-bold' : 'bg-[#141414] text-white border-[#2a2a2a]') + '" data-day="' + i + '">' +
+          '<div class="font-mono-num text-[10px] leading-tight">' + esc(d.shortLabel) + '</div>' +
+          '<div class="flex items-center justify-between gap-2 mt-0.5 text-[9px] ' + (active ? 'text-black/80' : 'text-[#9e9e9e]') + '">' +
+            '<span>' + esc(d.tideName) + '</span>' +
+            '<span class="font-mono-num ' + (active ? 'text-black font-bold' : 'text-[#FFD600]') + '">★' + d.peakScore + '%</span>' +
+          '</div>' +
+        '</button>';
+      }).join('');
+      el.querySelectorAll('.day-tab').forEach(function (b) {
+        b.addEventListener('click', function () { selectForecastDay(Number(b.getAttribute('data-day'))); });
+      });
+    }
+
+    function render2HourTimeline(d) {
+      var el = $('hourlyTimelineEl');
+      if (!el || !d) return;
+      var rows = [];
+      for (var h = 0; h < 24; h += 2) {
+        var sc = d.score[h];
+        var isJiai = sc >= 75;
+        rows.push(
+          '<div class="flex items-center gap-2 px-2 py-1 rounded-lg border ' +
+            (isJiai ? 'bg-[#FFD600]/12 border-[#FFD600]/50' : 'bg-[#141414] border-[#2a2a2a]') + '">' +
+            '<span class="font-mono-num text-[10px] w-9 shrink-0 ' + (isJiai ? 'text-[#FFD600] font-bold' : 'text-zinc-200') + '">' + d.labels[h] + '</span>' +
+            '<span class="text-xs w-5 text-center shrink-0">' + wxCodeToIcon(d.wcodes[h]) + '</span>' +
+            '<span class="font-mono-num text-[10px] text-zinc-200 w-11 shrink-0">' + Math.round(d.tide[h]) + 'cm</span>' +
+            '<span class="font-mono-num text-[10px] text-[#9e9e9e] w-9 shrink-0">' + d.winds[h].toFixed(1) + 'm</span>' +
+            '<div class="flex-1 h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full rounded-full bg-[#FFD600]" style="width:' + sc + '%"></div></div>' +
+            (isJiai ? '<span class="text-[9px] px-1 rounded bg-[#FFD600] text-black font-bold shrink-0">時合</span>' : '') +
+            '<span class="font-mono-num text-[10px] font-bold w-8 text-right shrink-0 ' + (isJiai ? 'text-[#FFD600]' : 'text-white') + '">' + sc + '%</span>' +
+          '</div>'
+        );
+      }
+      el.innerHTML = rows.join('');
+    }
+
+    function selectForecastDay(dayIdx) {
+      if (!currentForecastDays.length) return;
+      selectedDayIndex = Math.max(0, Math.min(currentForecastDays.length - 1, dayIdx));
+      var d = currentForecastDays[selectedDayIndex];
+      var refHr = selectedDayIndex === 0 ? new Date().getHours() : d.peakHour;
+      setText('kpiDateLabel', d.shortLabel);
+      setText('kpiTideName', d.tideName);
+      setText('kpiMoonAge', '月齢 ' + d.moonAge.toFixed(1));
+      setText('kpiPeakBadge', d.labels[d.peakHour] + ' ' + d.peakScore + '%');
+      setText('kpiHighTide', d.highs);
+      setText('kpiLowTide', d.lows);
+      setText('kpiSunTimes', d.sunrise + ' / ' + d.sunset);
+      setText('kpiWxSummary', wxCodeToIcon(d.wcodes[refHr]) + ' ' + d.temps[refHr].toFixed(1) + '°C / ' + d.winds[refHr].toFixed(1) + 'm');
+      setText('tideTacticalNote', '【時合ピーク ' + d.labels[d.peakHour] + '】期待値 ' + d.peakScore + '% / ' + d.flows[d.peakHour]);
+      renderDayTabs();
+      renderTideSvg(d);
+      render2HourTimeline(d);
+    }
+
+    function fetchWeatherForSpot(spot) {
+      setText('wxStatus', '8日間予報を取得中...');
+      selectedDayIndex = 0;
+      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var tId = ctrl ? setTimeout(function () { ctrl.abort(); }, 6000) : null;
+      var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + spot.lat + '&longitude=' + spot.lng +
+                '&hourly=temperature_2m,wind_speed_10m,surface_pressure,weather_code' +
+                '&daily=sunrise,sunset&wind_speed_unit=ms&timezone=Asia%2FTokyo&forecast_days=8';
+      fetch(url, ctrl ? { signal: ctrl.signal } : undefined)
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (j) {
+          if (tId) clearTimeout(tId);
+          currentForecastDays = build8DayForecast(spot, j);
+          setText('wxStatus', 'Open-Meteo 8日LIVE');
+          selectForecastDay(0);
+        })
+        .catch(function () {
+          currentForecastDays = build8DayForecast(spot, null);
+          setText('wxStatus', 'オフライン8日推算');
+          selectForecastDay(0);
+        });
+    }
+
+    function openSpotDetail(spot, isTempPreview) {
+      selectedSpot = spot;
+      setText('detailTitle', spot.name);
+      setText('detailArea', spot.pref + ' (' + spot.lat.toFixed(4) + ', ' + spot.lng.toFixed(4) + ')');
+      setText('detailFish', spot.target || '対象魚未設定');
+      setText('detailMemo', spot.note || 'メモなし');
+      var badge = $('detailBadge');
+      if (badge) badge.textContent = spot.isUser ? 'MY SPOT' : (spot.isPack ? 'BI PACK' : (spot.cat === 'salt' ? 'BI SALT' : 'FRESH'));
+      var gmap = $('detailGmapLink');
+      if (gmap) gmap.href = 'https://www.google.com/maps?q=' + spot.lat + ',' + spot.lng;
+      if ($('userSpotActions')) $('userSpotActions').classList.toggle('hidden', !spot.isUser || !!isTempPreview);
+      if ($('tempSpotRegisterWrap')) $('tempSpotRegisterWrap').classList.toggle('hidden', !isTempPreview);
+
+      switchDetailTab('overview');
+      openWindow('detailWin', false);
+      setMinimized('detailWin', false);
+      fetchWeatherForSpot(spot);
+      renderDepthSvg(spot);
+      renderCatchList(spot.id);
+    }
+
+    function switchDetailTab(tab) {
+      document.querySelectorAll('.detail-tab').forEach(function (b) {
+        var active = b.getAttribute('data-tab') === tab;
+        b.classList.toggle('text-[#FFD600]', active);
+        b.classList.toggle('border-[#FFD600]', active);
+        b.classList.toggle('text-[#9e9e9e]', !active);
+        b.classList.toggle('border-transparent', !active);
+      });
+      if ($('tabOverview')) $('tabOverview').classList.toggle('hidden', tab !== 'overview');
+      if ($('tabDepth')) $('tabDepth').classList.toggle('hidden', tab !== 'depth');
+      if ($('tabCatches')) $('tabCatches').classList.toggle('hidden', tab !== 'catches');
+      if (tab === 'depth' && selectedSpot) renderDepthSvg(selectedSpot);
+    }
+
+    /* ================================================================
+       9. NATIONWIDE 4-ENGINE PARALLEL SEARCH + DIRECT COORDINATES
+       ================================================================ */
+    function normalizeNumStr(s) {
+      return String(s == null ? '' : s)
+        .replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+        .replace(/[．。]/g, '.')
+        .replace(/[，、]/g, ',')
+        .replace(/[ー－−]/g, '-');
+    }
+
+    function haversineKm(lat1, lng1, lat2, lng2) {
+      var R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLng = (lng2 - lng1) * Math.PI / 180;
+      var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function fetchWithTimeout(url, ms) {
+      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var t = ctrl ? setTimeout(function () { ctrl.abort(); }, ms) : null;
+      return fetch(url, ctrl ? { signal: ctrl.signal } : undefined).then(function (r) {
+        if (t) clearTimeout(t);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).catch(function (e) { if (t) clearTimeout(t); throw e; });
+    }
+
+    var WATER_RE = /漁港|港|堤防|防波堤|海釣り|河口|海岸|桟橋|公園|川|池|ダム|湖|埠頭|ふ頭|サーフ|浜|運河|湾/;
+
+    function runNationwideSearch(rawQuery) {
+      var q = (rawQuery || ($('searchInput') ? $('searchInput').value : '')).trim();
+      if (!q) { showToast('検索ワードまたは緯度経度を入力してください'); return; }
+
+      openWindow('searchWin', false);
+      setMinimized('searchWin', false);
+      setText('searchStatus', '4エンジン並列検索中...');
+      if ($('searchResultsList')) $('searchResultsList').innerHTML = '';
+      if ($('searchPlotAllWrap')) $('searchPlotAllWrap').classList.add('hidden');
+
+      var norm = normalizeNumStr(q);
+      var mCoord = norm.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+      if (mCoord) {
+        var lat = parseFloat(mCoord[1]), lng = parseFloat(mCoord[2]);
+        if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+          displaySearchResults([{ name: '指定座標 (' + lat.toFixed(4) + ', ' + lng.toFixed(4) + ')', area: '座標直接指定', lat: lat, lng: lng, isWater: true }]);
+          return;
+        }
+      }
+
+      var localHits = getAllSpots().filter(function (s) {
+        return s.name.toLowerCase().indexOf(q.toLowerCase()) !== -1 || s.pref.toLowerCase().indexOf(q.toLowerCase()) !== -1;
+      }).slice(0, 5).map(function (s) {
+        return { name: s.name, area: '収録スポット / ' + s.pref, lat: s.lat, lng: s.lng, isWater: true, spotRef: s };
+      });
+
+      var enc = encodeURIComponent(q);
+      var pWiki = fetchWithTimeout('https://ja.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=' + enc + '&gsrlimit=6&prop=coordinates&format=json&origin=*', 6000)
+        .then(function (d) {
+          var out = [];
+          if (d && d.query && d.query.pages) {
+            Object.keys(d.query.pages).forEach(function (k) {
+              var pg = d.query.pages[k];
+              if (pg.coordinates && pg.coordinates[0]) out.push({ name: pg.title, area: 'Wikipedia座標', lat: pg.coordinates[0].lat, lng: pg.coordinates[0].lon });
+            });
+          }
+          return out;
+        }).catch(function () { return []; });
+
+      var pPhoton = fetchWithTimeout('https://photon.komoot.io/api/?q=' + enc + '&limit=6', 6000)
+        .then(function (d) {
+          return (d && d.features ? d.features : []).map(function (f) {
+            var p = f.properties || {}, c = f.geometry.coordinates;
+            return { name: p.name || p.city || q, area: [p.state, p.city].filter(Boolean).join(' ') || 'Photon OSM', lat: c[1], lng: c[0] };
+          });
+        }).catch(function () { return []; });
+
+      var pNom = fetchWithTimeout('https://nominatim.openstreetmap.org/search?format=json&countrycodes=jp&limit=6&q=' + enc, 6000)
+        .then(function (arr) {
+          return (Array.isArray(arr) ? arr : []).map(function (it) {
+            return { name: (it.display_name || q).split(',')[0], area: it.display_name || 'Nominatim', lat: parseFloat(it.lat), lng: parseFloat(it.lon) };
+          });
+        }).catch(function () { return []; });
+
+      var pGsi = fetchWithTimeout('https://msearch.gsi.go.jp/address-search/AddressSearch?q=' + enc, 6000)
+        .then(function (arr) {
+          return (Array.isArray(arr) ? arr : []).slice(0, 6).map(function (it) {
+            var c = it.geometry.coordinates;
+            return { name: it.properties.title, area: '国土地理院', lat: c[1], lng: c[0] };
+          });
+        }).catch(function () { return []; });
+
+      Promise.all([pWiki, pPhoton, pNom, pGsi]).then(function (groups) {
+        var merged = localHits.concat([].concat.apply([], groups)).filter(function (x) { return Number.isFinite(x.lat) && Number.isFinite(x.lng); });
+        var dedup = [];
+        merged.forEach(function (item) {
+          item.isWater = item.isWater || WATER_RE.test(item.name + ' ' + item.area);
+          if (!dedup.some(function (ex) { return haversineKm(ex.lat, ex.lng, item.lat, item.lng) < 0.12; })) dedup.push(item);
+        });
+        dedup.sort(function (a, b) { return (b.isWater ? 1 : 0) - (a.isWater ? 1 : 0); });
+        displaySearchResults(dedup.slice(0, 12));
+      });
+    }
+
+    function displaySearchResults(items) {
+      lastSearchResults = items;
+      var list = $('searchResultsList');
+      if (!list) return;
+      if (searchLayer) searchLayer.clearLayers();
+
+      if (!items.length) {
+        setText('searchStatus', '該当なし（補助チップ +漁港 や市町村名で再検索）');
+        list.innerHTML = '';
+        updateClearBtnVisibility();
+        return;
+      }
+
+      setText('searchStatus', items.length + '件ヒット（漁港・水辺優先）');
+      if ($('searchPlotAllWrap')) $('searchPlotAllWrap').classList.remove('hidden');
+      setText('searchPlotAllBtn', '📍 全候補をマップに表示（' + items.length + '件）');
+
+      list.innerHTML = items.map(function (it, idx) {
+        var num = idx + 1;
+        if (map && searchLayer && typeof window.L !== 'undefined') {
+          var icon = window.L.divIcon({ className: '', html: '<div class="tl-num-pin">' + num + '</div>', iconSize: [26, 26], iconAnchor: [13, 13] });
+          var m = window.L.marker([it.lat, it.lng], { icon: icon }).addTo(searchLayer);
+          m.bindTooltip(num + '. ' + esc(it.name));
+          m.on('click', function () { selectSearchCandidate(it); });
+        }
+        return '<div class="bg-[#0e0e0e] rounded-xl p-2.5 border border-[#2a2a2a] space-y-1.5">' +
+          '<div class="flex items-start justify-between gap-2">' +
+            '<div class="min-w-0">' +
+              '<div class="flex items-center gap-1.5"><span class="font-mono-num text-[10px] px-1.5 py-0.5 rounded bg-[#FFD600] text-black font-bold">' + num + '</span><span class="text-xs font-bold truncate">' + esc(it.name) + '</span></div>' +
+              '<div class="text-[10px] text-[#9e9e9e] truncate mt-0.5">' + esc(it.area) + '</div>' +
+            '</div>' +
+            (it.isWater ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-[#FFD600]/20 text-[#FFD600] border border-[#FFD600]/40 shrink-0">漁港・水辺</span>' : '') +
+          '</div>' +
+          '<div class="flex items-center gap-1.5">' +
+            '<button type="button" class="sr-wx flex-1 n-pill text-[10px] py-1" data-idx="' + idx + '">天気・潮位</button>' +
+            '<button type="button" class="sr-near flex-1 n-pill text-[10px] py-1" data-idx="' + idx + '">10km周辺</button>' +
+            '<button type="button" class="sr-reg n-pill n-pill-cta text-[10px] py-1 px-2.5" data-idx="' + idx + '">＋登録</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      list.querySelectorAll('.sr-wx').forEach(function (b) {
+        b.addEventListener('click', function () { selectSearchCandidate(items[Number(b.getAttribute('data-idx'))]); });
+      });
+      list.querySelectorAll('.sr-near').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var it = items[Number(b.getAttribute('data-idx'))];
+          openNearbyScanner(it.lat, it.lng, it.name);
+        });
+      });
+      list.querySelectorAll('.sr-reg').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var it = items[Number(b.getAttribute('data-idx'))];
+          openSpotForm({ name: it.name, pref: it.area, lat: Number(it.lat.toFixed(5)), lng: Number(it.lng.toFixed(5)) });
+        });
+      });
+
+      updateClearBtnVisibility();
+      if (items.length === 1) mapFlyTo(items[0].lat, items[0].lng, 13);
+    }
+
+    function selectSearchCandidate(it) {
+      mapFlyTo(it.lat, it.lng, 13);
+      if (it.spotRef) { openSpotDetail(it.spotRef, false); return; }
+      openSpotDetail({
+        id: 'temp_' + Date.now(), name: it.name, pref: it.area, cat: 'salt',
+        lat: it.lat, lng: it.lng, target: 'シーバス・クロダイ・根魚',
+        depthBase: 2.2, tideOffset: 0.0, tideAmp: 1.0,
+        note: '検索結果からの仮プレビュー地点です。', isBI: false, isUser: false
+      }, true);
+    }
+
+    /* ================================================================
+       10. 10KM RADIUS NEARBY FISHING SPOT SCANNER (Overpass 2-Mirror)
+       ================================================================ */
+    function openNearbyScanner(lat, lng, label) {
+      nearbyCenter = { lat: lat, lng: lng, label: label || '指定地点' };
+      setText('nearbyCenterLabel', nearbyCenter.label + ' 周辺 (' + nearbyRadiusKm + 'km)');
+      openWindow('nearbyWin', false);
+      setMinimized('nearbyWin', false);
+      drawNearbyCircle();
+      renderNearbyRegistered();
+    }
+
+    function drawNearbyCircle() {
+      if (!nearbyCenter) return;
+      if (map && circleLayer && typeof window.L !== 'undefined') {
+        circleLayer.clearLayers();
+        window.L.circle([nearbyCenter.lat, nearbyCenter.lng], {
+          radius: nearbyRadiusKm * 1000,
+          color: '#FFD600', weight: 1.5, dashArray: '6 6',
+          fillColor: '#FFD600', fillOpacity: 0.05
+        }).addTo(circleLayer);
+      }
+      mapFlyTo(nearbyCenter.lat, nearbyCenter.lng, nearbyRadiusKm <= 5 ? 12 : 11);
+      updateClearBtnVisibility();
+    }
+
+    function renderNearbyRegistered() {
+      var el = $('nearbyRegisteredList');
+      if (!el || !nearbyCenter) return;
+      var hits = getAllSpots().map(function (s) {
+        return { spot: s, dist: haversineKm(nearbyCenter.lat, nearbyCenter.lng, s.lat, s.lng) };
+      }).filter(function (x) { return x.dist <= nearbyRadiusKm; })
+        .sort(function (a, b) { return a.dist - b.dist; });
+
+      if (!hits.length) {
+        el.innerHTML = '<div class="text-[11px] text-[#9e9e9e]">圏内に登録済みスポットはありません。</div>';
+        return;
+      }
+      el.innerHTML = hits.slice(0, 10).map(function (h, i) {
+        return '<div class="flex items-center justify-between gap-2 bg-[#0e0e0e] rounded-lg p-2 border border-[#2a2a2a]">' +
+          '<div class="min-w-0"><div class="font-bold truncate">' + esc(h.spot.name) + '</div><div class="text-[10px] text-[#FFD600] font-mono-num">' + h.dist.toFixed(1) + ' km</div></div>' +
+          '<button type="button" class="nr-open n-pill text-[10px] px-2.5 py-1 shrink-0" data-i="' + i + '">詳細</button>' +
+        '</div>';
+      }).join('');
+      el.querySelectorAll('.nr-open').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var s = hits[Number(b.getAttribute('data-i'))].spot;
+          mapFlyTo(s.lat, s.lng, 13);
+          openSpotDetail(s);
+        });
+      });
+    }
+
+    function scanOverpassCandidates() {
+      if (!nearbyCenter) return;
+      setText('nearbyScanStatus', 'スキャン中...');
+      if ($('nearbyCandidateList')) $('nearbyCandidateList').innerHTML = '';
+
+      var r = nearbyRadiusKm * 1000;
+      var q = '[out:json][timeout:12];(' +
+        'node["leisure"="fishing"](around:' + r + ',' + nearbyCenter.lat + ',' + nearbyCenter.lng + ');' +
+        'node["harbour"](around:' + r + ',' + nearbyCenter.lat + ',' + nearbyCenter.lng + ');' +
+        'way["man_made"~"pier|breakwater"](around:' + r + ',' + nearbyCenter.lat + ',' + nearbyCenter.lng + ');' +
+        'node["leisure"="marina"](around:' + r + ',' + nearbyCenter.lat + ',' + nearbyCenter.lng + ');' +
+        'way["natural"="beach"](around:' + r + ',' + nearbyCenter.lat + ',' + nearbyCenter.lng + ');' +
+        'way["water"~"reservoir|pond"](around:' + r + ',' + nearbyCenter.lat + ',' + nearbyCenter.lng + ');' +
+      ');out center 40;';
+
+      var mirrors = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+      function tryMirror(idx) {
+        if (idx >= mirrors.length) {
+          setText('nearbyScanStatus', 'タイムアウト');
+          if ($('nearbyCandidateList')) $('nearbyCandidateList').innerHTML = '<div class="text-[11px] text-[#9e9e9e]">外部サーバーが混雑しています。時間をおいて再試行してください。</div>';
+          return;
+        }
+        var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var t = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000) : null;
+        fetch(mirrors[idx], { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctrl ? ctrl.signal : undefined })
+          .then(function (res) { if (t) clearTimeout(t); if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+          .then(function (data) { renderOverpassResults(data.elements || []); })
+          .catch(function () { if (t) clearTimeout(t); tryMirror(idx + 1); });
+      }
+      tryMirror(0);
+    }
+
+    function renderOverpassResults(elements) {
+      var list = $('nearbyCandidateList');
+      if (nearbyLayer) nearbyLayer.clearLayers();
+      var dedup = [];
+      elements.forEach(function (el) {
+        var lat = el.lat || (el.center && el.center.lat);
+        var lng = el.lon || (el.center && el.center.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        var tags = el.tags || {};
+        var name = tags.name || (tags.man_made === 'pier' ? '桟橋・突堤候補' : (tags.man_made === 'breakwater' ? '防波堤候補' : (tags.natural === 'beach' ? '海岸・サーフ候補' : '水辺・釣り場候補')));
+        if (dedup.some(function (x) { return haversineKm(x.lat, x.lng, lat, lng) < 0.25; })) return;
+        dedup.push({ name: name, lat: lat, lng: lng, dist: haversineKm(nearbyCenter.lat, nearbyCenter.lng, lat, lng) });
+      });
+      dedup.sort(function (a, b) { return a.dist - b.dist; });
+      lastNearbyCandidates = dedup.slice(0, 20);
+
+      setText('nearbyScanStatus', lastNearbyCandidates.length + '件');
+      if ($('nearbyPlotAllBtn')) $('nearbyPlotAllBtn').classList.toggle('hidden', !lastNearbyCandidates.length);
+
+      if (!lastNearbyCandidates.length) {
+        if (list) list.innerHTML = '<div class="text-[11px] text-[#9e9e9e]">圏内に未登録候補が見つかりませんでした。</div>';
+        updateClearBtnVisibility();
+        return;
+      }
+
+      if (list) {
+        list.innerHTML = lastNearbyCandidates.map(function (c, i) {
+          var num = i + 1;
+          if (map && nearbyLayer && typeof window.L !== 'undefined') {
+            var icon = window.L.divIcon({ className: '', html: '<div class="tl-cand-pin">' + num + '</div>', iconSize: [24, 24], iconAnchor: [12, 12] });
+            var m = window.L.marker([c.lat, c.lng], { icon: icon }).addTo(nearbyLayer);
+            m.bindTooltip(num + '. ' + esc(c.name) + ' (' + c.dist.toFixed(1) + 'km)');
+            m.on('click', function () {
+              openSpotDetail({ id: 'cand_' + i, name: c.name, pref: '周辺スキャン候補', cat: 'salt', lat: c.lat, lng: c.lng, target: 'シーバス・根魚', depthBase: 2.2, tideOffset: 0, tideAmp: 1.0, note: '※候補（現地の立入・釣り禁止区域を必ず確認してください）', isBI: false, isUser: false }, true);
+            });
+          }
+          return '<div class="bg-[#0e0e0e] rounded-lg p-2 border border-[#2a2a2a] space-y-1.5">' +
+            '<div class="flex items-center justify-between gap-2"><span class="font-bold truncate"><span class="text-[#FFD600] font-mono-num mr-1">#' + num + '</span>' + esc(c.name) + '</span><span class="text-[10px] font-mono-num text-[#FFD600] shrink-0">' + c.dist.toFixed(1) + 'km</span></div>' +
+            '<div class="flex items-center gap-1">' +
+              '<button type="button" class="nc-wx flex-1 n-pill text-[10px] py-1" data-i="' + i + '">天気・潮位</button>' +
+              '<button type="button" class="nc-reg flex-1 n-pill n-pill-cta text-[10px] py-1" data-i="' + i + '">＋登録</button>' +
+              '<a href="https://www.google.com/maps?q=' + c.lat + ',' + c.lng + '" target="_blank" rel="noopener" class="n-pill text-[10px] py-1 px-2">地図↗</a>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+
+        list.querySelectorAll('.nc-wx').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var c = lastNearbyCandidates[Number(b.getAttribute('data-i'))];
+            mapFlyTo(c.lat, c.lng, 14);
+            openSpotDetail({ id: 'cand_wx', name: c.name, pref: '周辺スキャン候補', cat: 'salt', lat: c.lat, lng: c.lng, target: 'シーバス・根魚', depthBase: 2.2, tideOffset: 0, tideAmp: 1.0, note: '※候補（現地の立入・釣り禁止区域を必ず確認してください）', isBI: false, isUser: false }, true);
+          });
+        });
+        list.querySelectorAll('.nc-reg').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var c = lastNearbyCandidates[Number(b.getAttribute('data-i'))];
+            openSpotForm({ name: c.name, pref: '周辺候補より登録', lat: Number(c.lat.toFixed(5)), lng: Number(c.lng.toFixed(5)) });
+          });
+        });
+      }
+      updateClearBtnVisibility();
+    }
+
+    /* ================================================================
+       11. SPOT REGISTRATION / EDIT & CATCH LOGS
+       ================================================================ */
+    function setAddSpotMode(flag) {
+      addSpotMode = !!flag;
+      if ($('hdrAddSpotBtn')) $('hdrAddSpotBtn').classList.toggle('active', addSpotMode);
+      if ($('addModeBanner')) $('addModeBanner').classList.toggle('hidden', !addSpotMode);
+    }
+
+    function openSpotForm(prefill, editSpot) {
+      var p = prefill || {}, isEdit = !!editSpot;
+      var err = $('spotFormErr');
+      if (err) { err.textContent = ''; err.classList.add('hidden'); }
+      setText('spotFormTitle', isEdit ? 'EDIT SPOT // 地点を編集' : 'NEW SPOT // 地点を登録');
+      setText('saveSpotBtn', isEdit ? '変更を保存' : '保存してマップに登録');
+      if ($('editSpotId')) $('editSpotId').value = isEdit ? editSpot.id : '';
+      if ($('fSpotName')) $('fSpotName').value = isEdit ? editSpot.name : (p.name || '');
+      if ($('fSpotPref')) $('fSpotPref').value = isEdit ? editSpot.pref : (p.pref || '');
+      if ($('fSpotCat')) $('fSpotCat').value = isEdit ? editSpot.cat : (p.cat || 'salt');
+      if ($('fSpotLat')) $('fSpotLat').value = isEdit ? editSpot.lat : (p.lat != null ? p.lat : '');
+      if ($('fSpotLng')) $('fSpotLng').value = isEdit ? editSpot.lng : (p.lng != null ? p.lng : '');
+      if ($('fSpotTarget')) $('fSpotTarget').value = isEdit ? (editSpot.target || '') : (p.target || '');
+      if ($('fSpotDepthBase')) $('fSpotDepthBase').value = String(isEdit ? (editSpot.depthBase || 2.2) : 2.2);
+      if ($('fSpotNote')) $('fSpotNote').value = isEdit ? (editSpot.note || '') : '';
+      openWindow('spotFormWin', false);
+      setMinimized('spotFormWin', false);
+    }
+
+    function showFormErr(msg) {
+      var err = $('spotFormErr');
+      if (err) { err.textContent = '⚠ ' + msg; err.classList.remove('hidden'); }
+      else showToast(msg);
+    }
+
+    function saveSpotForm() {
+      var name = ($('fSpotName') ? $('fSpotName').value : '').trim();
+      if (!name) { showFormErr('スポット名を入力してください。'); return; }
+      var lat = parseFloat(normalizeNumStr($('fSpotLat') ? $('fSpotLat').value : ''));
+      var lng = parseFloat(normalizeNumStr($('fSpotLng') ? $('fSpotLng').value : ''));
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) { showFormErr('緯度が不正です（-90〜90）。'); return; }
+      if (!Number.isFinite(lng) || lng < -180 || lng > 180) { showFormErr('経度が不正です（-180〜180）。'); return; }
+
+      var editId = $('editSpotId') ? $('editSpotId').value.trim() : '';
+      var spot = {
+        id: editId || ('my_' + Date.now()),
+        name: name,
+        pref: (($('fSpotPref') ? $('fSpotPref').value : '').trim()) || 'MY AREA',
+        cat: ($('fSpotCat') && $('fSpotCat').value === 'fresh') ? 'fresh' : 'salt',
+        lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)),
+        target: (($('fSpotTarget') ? $('fSpotTarget').value : '').trim()) || '未設定',
+        depthBase: parseFloat($('fSpotDepthBase') ? $('fSpotDepthBase').value : '2.2') || 2.2,
+        tideOffset: 0.0, tideAmp: 1.0,
+        note: (($('fSpotNote') ? $('fSpotNote').value : '').trim()) || 'MY SPOT登録地点',
+        isBI: false, isUser: true, isPack: false
+      };
+
+      if (editId) userSpots = userSpots.map(function (s) { return s.id === editId ? spot : s; });
+      else userSpots.push(spot);
+
+      saveJSON(K_USER_SPOTS, userSpots);
+      closeWindow('spotFormWin');
+      renderSpotMarkers();
+      mapFlyTo(spot.lat, spot.lng, 13);
+      openSpotDetail(spot);
+      showToast(editId ? '✓ スポットを更新しました' : '✓ MY SPOTに登録しました');
+    }
+
+    function renderCatchList(spotId) {
+      var el = $('catchListEl');
+      if (!el) return;
+      var items = catches.filter(function (c) { return c.spotId === spotId; });
+      if (!items.length) {
+        el.innerHTML = '<div class="text-center text-[#9e9e9e] py-4 text-[11px]">このスポットの釣果メモはまだありません</div>';
+        return;
+      }
+      el.innerHTML = items.map(function (c) {
+        return '<div class="bg-[#0e0e0e] rounded-xl p-2.5 border border-[#2a2a2a] space-y-1">' +
+          '<div class="flex items-center justify-between"><span class="font-bold text-[#FFD600]">' + esc(c.fish) + (c.size ? ' ' + esc(c.size) + 'cm' : '') + '</span><span class="text-[10px] font-mono-num text-[#9e9e9e]">' + esc(c.date) + '</span></div>' +
+          (c.memo ? '<div class="text-[11px] text-zinc-200">' + esc(c.memo) + '</div>' : '') +
+        '</div>';
+      }).join('');
+    }
+
+    /* ================================================================
+       12. 8-POINT FULL ERROR CHECK DIAGNOSTIC SUITE
+       ================================================================ */
+    function updateDiagnostics() {
+      setText('diagMap', mapEngineMode);
+      setText('diagSpotTotal', String(getAllSpots().length));
+      setText('diagStorage', storageMode);
+      setText('diagErrors', String(runtimeErrorCount));
+    }
+
+    function runSelfTest() {
+      var out = $('selfTestOut');
+      if (!out) return;
+      out.classList.remove('hidden');
+      var logs = [], passCnt = 0, warnCnt = 0, failCnt = 0;
+
+      function rec(k, status, msg) {
+        if (status === 'PASS') passCnt++; else if (status === 'WARN') warnCnt++; else failCnt++;
+        var cls = status === 'PASS' ? 'text-[#FFD600] bg-[#FFD600]/15 border-[#FFD600]/40'
+                : (status === 'WARN' ? 'text-amber-300 bg-amber-500/15 border-amber-400/40' : 'text-red-400 bg-red-500/20 border-red-500/50');
+        logs.push('<div class="flex items-start gap-1.5"><span class="px-1 rounded border text-[9px] shrink-0 ' + cls + '">' + status + '</span><span class="text-zinc-200"><b>' + k + '</b>: ' + esc(msg) + '</span></div>');
+      }
+
+      var testId = 'my_test_' + Date.now();
+      try {
+        // 1. DOM Integrity
+        var reqIds = ['splashScreen','map','detailWin','searchWin','nearbyWin','portPackWin','spotFormWin','catchFormWin','settingsWin','tideSvgContainer','depthSvgContainer'];
+        var miss = reqIds.filter(function (id) { return !$(id); });
+        rec('1. DOM整合性', miss.length === 0 ? 'PASS' : 'FAIL', miss.length === 0 ? '全7ウィンドウ＋地図・SVG OK' : '欠落: ' + miss.join(','));
+
+        // 2. safeStorage
+        safeStorage.set('tl_probe', 'ok');
+        rec('2. safeStorage', safeStorage.get('tl_probe') === 'ok' ? (storageMode === 'LOCAL' ? 'PASS' : 'WARN') : 'FAIL', storageMode + ' 正常');
+
+        // 3. BI 85+ Spots Validation
+        var bad = CORE_SPOTS.filter(function (s) { return !Number.isFinite(s.lat) || !Number.isFinite(s.lng) || !s.isBI; });
+        var packTotal = BI_REGIONAL_PACKS.reduce(function (acc, p) { return acc + p.ports.length; }, 0);
+        rec('3. BI85+スポット', bad.length === 0 && CORE_SPOTS.length === 85 && packTotal === 50 ? 'PASS' : 'FAIL', '標準' + CORE_SPOTS.length + ' + パック' + packTotal + ' / 異常' + bad.length + '件');
+
+        // 4. 8-Day Tide Calculation
+        var fc = build8DayForecast(CORE_SPOTS[0], null);
+        var fcOk = fc.length === 8 && fc.every(function (d) { return d.tide.length === 24 && d.score.length === 24 && d.tide.every(Number.isFinite); });
+        rec('4. 8日間潮汐計算', fcOk ? 'PASS' : 'FAIL', fcOk ? 'Day0〜Day7 (192時間) OK' : '計算異常');
+
+        // 5. Inline SVG Rendering
+        renderTideSvg(fc[0]);
+        renderDepthSvg(CORE_SPOTS[0]);
+        var svgOk = !!($('tideSvgContainer').querySelector('svg') && $('depthSvgContainer').querySelector('svg'));
+        rec('5. SVGグラフ描画', svgOk ? 'PASS' : 'FAIL', svgOk ? '潮汐・水深SVG生成OK' : '描画失敗');
+
+        // 6. Spot CRUD Round-trip
+        userSpots.push({ id: testId, name: '__TEST__', pref: 'TEST', cat: 'salt', lat: 34.865, lng: 136.968, target: 'TEST', depthBase: 2.2, tideOffset: 0, tideAmp: 1.0, note: 'test', isBI: false, isUser: true, isPack: false });
+        saveJSON(K_USER_SPOTS, userSpots);
+        var savedOk = loadJSON(K_USER_SPOTS, []).some(function (x) { return x.id === testId; });
+        userSpots = userSpots.filter(function (x) { return x.id !== testId; });
+        saveJSON(K_USER_SPOTS, userSpots);
+        renderSpotMarkers();
+        rec('6. スポットCRUD', savedOk ? 'PASS' : 'FAIL', savedOk ? '登録→保存→削除クリーンアップOK' : 'CRUD異常');
+
+        // 7. Coordinate Normalization & Haversine Distance
+        var normVal = parseFloat(normalizeNumStr('３４．８６５'));
+        var distKm = haversineKm(35.091, 136.8795, 34.7025, 136.9355);
+        var geoOk = Math.abs(normVal - 34.865) < 0.001 && distKm > 40 && distKm < 50;
+        rec('7. 座標・距離計算', geoOk ? 'PASS' : 'FAIL', '全角正規化OK / Haversine ' + distKm.toFixed(1) + 'km');
+
+        // 8. Runtime Error Count
+        rec('8. 実行時エラー', runtimeErrorCount === 0 ? 'PASS' : 'FAIL', runtimeErrorCount + '件');
+      } catch (e) {
+        rec('Exception', 'FAIL', String(e.message || e));
+      }
+
+      var sum = failCnt === 0 ? (warnCnt === 0 ? 'ALL PASS (8/8)' : 'PASS ' + passCnt + ' / WARN ' + warnCnt) : ('FAIL ' + failCnt);
+      setText('diagSummaryBadge', sum);
+      logs.unshift('<div class="font-bold pb-1 border-b border-[#2a2a2a] ' + (failCnt === 0 ? 'text-[#FFD600]' : 'text-red-400') + '">RESULT: ' + sum + '</div>');
+      out.innerHTML = logs.join('');
+      updateDiagnostics();
+    }
+
+    /* ================================================================
+       13. EVENT WIRING & BOOT
+       ================================================================ */
+    function bindEvents() {
+      on('mapSearchBtn', 'click', function () { runNationwideSearch(); });
+      on('searchInput', 'input', function () {
+        var inp = $('searchInput'), clr = $('clearSearchInputBtn');
+        if (clr && inp) clr.classList.toggle('hidden', !inp.value);
+        renderSpotMarkers();
+      });
+      on('clearSearchInputBtn', 'click', function () {
+        if ($('searchInput')) $('searchInput').value = '';
+        if ($('clearSearchInputBtn')) $('clearSearchInputBtn').classList.add('hidden');
+        renderSpotMarkers();
+      });
+      on('searchInput', 'keydown', function (e) { if (e.key === 'Enter') runNationwideSearch(); });
+
+      on('hdrGpsBtn', 'click', function () {
+        if (!navigator.geolocation) { showToast('GPS非対応の環境です'); return; }
+        showToast('現在地を取得中...');
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          mapFlyTo(pos.coords.latitude, pos.coords.longitude, 14);
+          showToast('現在地へ移動しました');
+        }, function () { showToast('現在地を取得できませんでした'); }, { timeout: 6000 });
+      });
+      on('hdrAddSpotBtn', 'click', function () { setAddSpotMode(!addSpotMode); });
+      on('cancelAddModeBtn', 'click', function () { setAddSpotMode(false); });
+
+      document.querySelectorAll('.filter-pill').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeFilter = btn.getAttribute('data-filter');
+          document.querySelectorAll('.filter-pill').forEach(function (b) { b.classList.toggle('active', b === btn); });
+          renderSpotMarkers();
+        });
+      });
+
+      on('cycleLayerBtn', 'click', function () {
+        tileIndex = (tileIndex + 1) % 3; // Dark -> GSI Std -> GSI Aerial
+        applyMapTile();
+        showToast('地図切替: ' + TILES[tileIndex].name);
+      });
+
+      on('openPortPackBtn', 'click', function () {
+        renderRegionalPackList();
+        openWindow('portPackWin', false);
+      });
+      on('enableAllPacksBtn', 'click', function () {
+        activePackIds = BI_REGIONAL_PACKS.map(function (p) { return p.id; });
+        saveJSON(K_ACTIVE_PACKS, activePackIds);
+        renderRegionalPackList();
+        renderSpotMarkers();
+        showToast('全国全パックを追加しました（計 ' + getAllSpots().length + ' 箇所）');
+      });
+      on('disableAllPacksBtn', 'click', function () {
+        activePackIds = [];
+        saveJSON(K_ACTIVE_PACKS, activePackIds);
+        renderRegionalPackList();
+        renderSpotMarkers();
+        showToast('追加パックを解除しました（標準 ' + CORE_SPOTS.length + ' 箇所）');
+      });
+
+      on('clearCandidatesBtn', 'click', clearCandidatePins);
+
+      // Spot Detail Controls
+      document.querySelectorAll('.detail-tab').forEach(function (b) {
+        b.addEventListener('click', function () { switchDetailTab(b.getAttribute('data-tab')); });
+      });
+      on('prevDayBtn', 'click', function () { selectForecastDay(selectedDayIndex - 1); });
+      on('nextDayBtn', 'click', function () { selectForecastDay(selectedDayIndex + 1); });
+      on('detailNearbyBtn', 'click', function () {
+        if (selectedSpot) openNearbyScanner(selectedSpot.lat, selectedSpot.lng, selectedSpot.name);
+      });
+      on('editUserSpotBtn', 'click', function () {
+        if (selectedSpot && selectedSpot.isUser) openSpotForm(null, selectedSpot);
+      });
+      on('deleteUserSpotBtn', 'click', function () {
+        if (!selectedSpot || !selectedSpot.isUser) return;
+        userSpots = userSpots.filter(function (s) { return s.id !== selectedSpot.id; });
+        saveJSON(K_USER_SPOTS, userSpots);
+        closeWindow('detailWin');
+        renderSpotMarkers();
+        showToast('MY SPOTを削除しました');
+      });
+      on('registerTempSpotBtn', 'click', function () {
+        if (!selectedSpot) return;
+        openSpotForm({ name: selectedSpot.name, pref: selectedSpot.pref, lat: Number(selectedSpot.lat.toFixed(5)), lng: Number(selectedSpot.lng.toFixed(5)) });
+      });
+
+      // Search & Nearby
+      document.querySelectorAll('.search-chip').forEach(function (c) {
+        c.addEventListener('click', function () {
+          var inp = $('searchInput');
+          if (!inp) return;
+          inp.value = (inp.value.trim() + c.getAttribute('data-suffix')).trim();
+          runNationwideSearch(inp.value);
+        });
+      });
+      on('searchPlotAllBtn', 'click', function () {
+        setMinimized('searchWin', true);
+        if (map && lastSearchResults.length) {
+          map.fitBounds(lastSearchResults.map(function (x) { return [x.lat, x.lng]; }), { padding: [50, 50], maxZoom: 14 });
+        }
+      });
+      document.querySelectorAll('.radius-btn').forEach(function (b) {
+        b.addEventListener('click', function () {
+          nearbyRadiusKm = Number(b.getAttribute('data-km')) || 10;
+          document.querySelectorAll('.radius-btn').forEach(function (x) { x.classList.toggle('active', x === b); });
+          if (nearbyCenter) {
+            setText('nearbyCenterLabel', nearbyCenter.label + ' 周辺 (' + nearbyRadiusKm + 'km)');
+            drawNearbyCircle();
+            renderNearbyRegistered();
+          }
+        });
+      });
+      on('scanOverpassBtn', 'click', scanOverpassCandidates);
+      on('nearbyPlotAllBtn', 'click', function () {
+        setMinimized('nearbyWin', true);
+        if (map && lastNearbyCandidates.length) {
+          map.fitBounds(lastNearbyCandidates.map(function (x) { return [x.lat, x.lng]; }), { padding: [50, 50], maxZoom: 14 });
+        }
+      });
+
+      // Spot Form
+      on('useMapCenterBtn', 'click', function () {
+        var c = mapGetCenter();
+        if ($('fSpotLat')) $('fSpotLat').value = c.lat.toFixed(5);
+        if ($('fSpotLng')) $('fSpotLng').value = c.lng.toFixed(5);
+      });
+      on('useGpsFormBtn', 'click', function () {
+        if (!navigator.geolocation) { $('useMapCenterBtn').click(); showToast('GPS非対応のため地図中心を使用'); return; }
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          if ($('fSpotLat')) $('fSpotLat').value = pos.coords.latitude.toFixed(5);
+          if ($('fSpotLng')) $('fSpotLng').value = pos.coords.longitude.toFixed(5);
+          showToast('現在地座標を入力しました');
+        }, function () { $('useMapCenterBtn').click(); showToast('GPS失敗のため地図中心を使用'); }, { timeout: 6000 });
+      });
+      document.querySelectorAll('.fish-chip').forEach(function (c) {
+        c.addEventListener('click', function () {
+          var inp = $('fSpotTarget'), v = c.textContent.trim();
+          if (!inp) return;
+          if (!inp.value.trim()) inp.value = v;
+          else if (inp.value.indexOf(v) === -1) inp.value = inp.value.trim() + ', ' + v;
+        });
+      });
+      on('saveSpotBtn', 'click', saveSpotForm);
+
+      // Catch Form
+      on('openCatchFormBtn', 'click', function () {
+        if (!selectedSpot) return;
+        setText('catchSpotLabel', '📍 ' + selectedSpot.name);
+        if ($('cFish')) $('cFish').value = '';
+        if ($('cSize')) $('cSize').value = '';
+        if ($('cMemo')) $('cMemo').value = '';
+        openWindow('catchFormWin', false);
+      });
+      on('saveCatchBtn', 'click', function () {
+        if (!selectedSpot) return;
+        var fish = ($('cFish') ? $('cFish').value : '').trim();
+        if (!fish) { showToast('魚種を入力してください'); return; }
+        catches.unshift({
+          id: 'c_' + Date.now(), spotId: selectedSpot.id, fish: fish,
+          size: ($('cSize') ? $('cSize').value : '').trim(),
+          memo: ($('cMemo') ? $('cMemo').value : '').trim(),
+          date: new Date().toLocaleDateString('ja-JP')
+        });
+        saveJSON(K_CATCHES, catches);
+        closeWindow('catchFormWin');
+        renderCatchList(selectedSpot.id);
+        showToast('✓ 釣果メモを保存しました');
+      });
+
+      // Settings, Backup & Replay Opening
+      on('openSettingsBtn', 'click', function () {
+        updateDiagnostics();
+        renderErrorLogs();
+        openWindow('settingsWin', false);
+      });
+      on('runSelfTestBtn', 'click', runSelfTest);
+      on('clearErrLogBtn', 'click', function () {
+        runtimeErrorLogs = [];
+        runtimeErrorCount = 0;
+        setText('diagErrors', '0');
+        renderErrorLogs();
+      });
+      on('replayOpeningBtn', 'click', function () {
+        closeWindow('settingsWin');
+        playOpening();
+      });
+      on('exportJsonBtn', 'click', function () {
+        var blob = new Blob([JSON.stringify({ version: '1.7', activePackIds: activePackIds, userSpots: userSpots, catches: catches }, null, 2)], { type: 'application/json' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'tidelog_backup_v17.json';
+        a.click();
+        showToast('バックアップを書き出しました');
+      });
+      on('importJsonInput', 'change', function (e) {
+        var f = e.target.files && e.target.files[0];
+        if (!f) return;
+        var r = new FileReader();
+        r.onload = function (ev) {
+          try {
+            var d = JSON.parse(ev.target.result);
+            if (Array.isArray(d.activePackIds)) { activePackIds = d.activePackIds; saveJSON(K_ACTIVE_PACKS, activePackIds); }
+            if (Array.isArray(d.userSpots)) { userSpots = d.userSpots; saveJSON(K_USER_SPOTS, userSpots); }
+            if (Array.isArray(d.catches)) { catches = d.catches; saveJSON(K_CATCHES, catches); }
+            renderRegionalPackList();
+            renderSpotMarkers();
+            showToast('✓ バックアップを読み込みました');
+          } catch (err) { showToast('JSONの読み込みに失敗しました'); }
+        };
+        r.readAsText(f);
+      });
+    }
+
+    function boot() {
+      try {
+        initWindows();
+        bindEvents();
+        renderRegionalPackList();
+        updateDiagnostics();
+        waitForLeaflet(0);
+      } catch (e) {
+        reportError('Boot: ' + e.message);
+      }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
+  })();
+  </script>
+</body>
+</html>
