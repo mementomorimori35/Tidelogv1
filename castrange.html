@@ -1,0 +1,1897 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="CastRange" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#09090B" />
+  <title>CastRange v1.0 // キャスト飛距離計測HUD</title>
+
+  <!-- Inline SVG App Icon (TideLog統一テイスト: #09090B背景 + 3連ドット + 黄色ドット照準) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2309090B'/%3E%3Ccircle cx='22' cy='15' r='2.5' fill='%23FACC15'/%3E%3Ccircle cx='32' cy='15' r='2.5' fill='%23F4F4F5'/%3E%3Ccircle cx='42' cy='15' r='2.5' fill='%23666666'/%3E%3Ccircle cx='32' cy='40' r='13' fill='none' stroke='%23FACC15' stroke-width='3.2' stroke-linecap='round' stroke-dasharray='2 5.5'/%3E%3Cline x1='32' y1='22' x2='32' y2='31' stroke='%23FACC15' stroke-width='2.6' stroke-linecap='round'/%3E%3Cline x1='32' y1='49' x2='32' y2='58' stroke='%23FACC15' stroke-width='2.6' stroke-linecap='round'/%3E%3Cline x1='14' y1='40' x2='23' y2='40' stroke='%23FACC15' stroke-width='2.6' stroke-linecap='round'/%3E%3Cline x1='41' y1='40' x2='50' y2='40' stroke='%23FACC15' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='40' r='2.8' fill='%23F4F4F5'/%3E%3C/svg%3E" />
+
+  <!-- iOS Safari「ホーム画面に追加」用 180x180 PNGアイコンをCanvasから即時生成 -->
+  <script>
+    (function () {
+      try {
+        var size = 180;
+        var cv = document.createElement('canvas');
+        cv.width = size;
+        cv.height = size;
+        var ctx = cv.getContext('2d');
+        if (!ctx) return;
+
+        // 1. TideLogと同じ #09090B 全面背景（iOS側で自動角丸されるため全面塗りつぶし）
+        ctx.fillStyle = '#09090B';
+        ctx.fillRect(0, 0, size, size);
+
+        // 2. Nothing OS風の微細ドットグリッド
+        ctx.fillStyle = 'rgba(244, 244, 245, 0.08)';
+        for (var gx = 15; gx < size; gx += 18) {
+          for (var gy = 15; gy < size; gy += 18) {
+            ctx.beginPath();
+            ctx.arc(gx, gy, 1.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 3. TideLogお揃いの3連ステータスドット（黄・白・灰）
+        var dots = [
+          { x: 62, y: 42, color: '#FACC15' },
+          { x: 90, y: 42, color: '#F4F4F5' },
+          { x: 118, y: 42, color: '#666666' }
+        ];
+        dots.forEach(function (d) {
+          ctx.fillStyle = d.color;
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, 7, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // 4. 黄色ドットリング（照準リング）
+        var cx = 90, cy = 112, r = 38;
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 8.5;
+        ctx.lineCap = 'round';
+        ctx.setLineDash([4, 15]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 5. 十字照準ライン（上下左右）
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        var lines = [
+          [cx, cy - 52, cx, cy - 26],
+          [cx, cy + 26, cx, cy + 52],
+          [cx - 52, cy, cx - 26, cy],
+          [cx + 26, cy, cx + 52, cy]
+        ];
+        lines.forEach(function (l) {
+          ctx.beginPath();
+          ctx.moveTo(l[0], l[1]);
+          ctx.lineTo(l[2], l[3]);
+          ctx.stroke();
+        });
+
+        // 6. 中央ターゲットポイント（白）
+        ctx.fillStyle = '#F4F4F5';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // <link rel="apple-touch-icon"> を <head> に追加
+        var link = document.createElement('link');
+        link.rel = 'apple-touch-icon';
+        link.sizes = '180x180';
+        link.href = cv.toDataURL('image/png');
+        document.head.appendChild(link);
+      } catch (e) {}
+    })();
+  </script>
+
+  <style>
+    /* ================================================================
+       DESIGN TOKENS: NOTHING OS MINIMALIST HUD
+       ================================================================ */
+    :root {
+      --bg-void: #000000;
+      --bg-card: #0c0c0c;
+      --bg-elev: #151515;
+      --border: #262626;
+      --border-hi: #3a3a3a;
+      --text-main: #ffffff;
+      --text-muted: #8a8a8a;
+      --accent: #facc15;
+      --accent-dim: rgba(250, 204, 21, 0.14);
+      --danger: #ef4444;
+      --danger-dim: rgba(239, 68, 68, 0.16);
+      --mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Inter', sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-void);
+      color: var(--text-main);
+      font-family: var(--sans);
+      user-select: none;
+    }
+
+    .mono {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .dot-label {
+      font-family: var(--mono);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    .dot-bg {
+      background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+      background-size: 14px 14px;
+    }
+
+    /* ================================================================
+       APP SHELL & TOP HEADER
+       ================================================================ */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      background: var(--bg-void);
+    }
+
+    .top-header {
+      flex-shrink: 0;
+      z-index: 40;
+      background: rgba(0, 0, 0, 0.92);
+      border-bottom: 1px solid var(--border);
+      padding: max(8px, env(safe-area-inset-top)) 10px 8px 10px;
+      backdrop-filter: blur(10px);
+    }
+
+    .header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .brand-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px rgba(250, 204, 21, 0.7);
+      flex-shrink: 0;
+    }
+    .brand-name {
+      font-family: var(--mono);
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: 0.18em;
+      color: #fff;
+    }
+    .brand-ver {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--accent);
+      border: 1px solid rgba(250, 204, 21, 0.45);
+      background: var(--accent-dim);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: #fff;
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .icon-btn:active { transform: scale(0.94); }
+
+    /* Mode Tabs */
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 3px;
+    }
+    .mode-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 4px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+      white-space: nowrap;
+    }
+    .mode-tab.active {
+      background: var(--accent);
+      color: #000;
+    }
+
+    /* ================================================================
+       PANELS
+       ================================================================ */
+    .main-area {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .view-panel {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+    }
+    .view-panel.active {
+      display: flex;
+    }
+
+    /* Common Pill & Button Styles */
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: #fff;
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.1s, border-color 0.15s, background 0.15s;
+    }
+    .pill:active { transform: scale(0.95); }
+    .pill.active, .pill-yellow {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #000;
+    }
+    .pill-danger {
+      background: var(--danger-dim);
+      border-color: rgba(239, 68, 68, 0.55);
+      color: #fca5a5;
+    }
+
+    /* ================================================================
+       MODE 1: CAMERA + GYRO HUD
+       ================================================================ */
+    .viewport-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: #040507;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    #cameraVideo, #simCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform-origin: center center;
+      transition: transform 0.18s ease-out;
+    }
+    #cameraVideo { display: none; }
+    #cameraVideo.live { display: block; }
+
+    /* HUD Overlay */
+    .hud-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    /* Top HUD Bar inside viewport (pointer-events auto on buttons) */
+    .hud-top-bar {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 15;
+    }
+    .hud-top-bar > * { pointer-events: auto; }
+
+    .sensor-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(0, 0, 0, 0.72);
+      border: 1px solid var(--border-hi);
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: #ddd;
+      backdrop-filter: blur(6px);
+    }
+    .sensor-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--text-muted);
+    }
+    .sensor-dot.live {
+      background: var(--accent);
+      box-shadow: 0 0 6px var(--accent);
+    }
+
+    .zoom-group {
+      display: inline-flex;
+      background: rgba(0, 0, 0, 0.72);
+      border: 1px solid var(--border-hi);
+      border-radius: 999px;
+      padding: 2px;
+      gap: 2px;
+      backdrop-filter: blur(6px);
+    }
+    .zoom-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .zoom-btn.active {
+      background: var(--accent);
+      color: #000;
+    }
+
+    /* Primary Distance Telemetry */
+    .telemetry-box {
+      position: absolute;
+      top: 46px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      background: rgba(0, 0, 0, 0.68);
+      border: 1px solid rgba(250, 204, 21, 0.35);
+      border-radius: 16px;
+      padding: 8px 18px 9px 18px;
+      backdrop-filter: blur(8px);
+      min-width: 224px;
+      z-index: 12;
+    }
+    .telemetry-box.locked {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent), 0 8px 28px rgba(0, 0, 0, 0.8);
+    }
+    .dist-readout {
+      font-family: var(--mono);
+      font-size: 38px;
+      line-height: 1.05;
+      font-weight: 800;
+      color: var(--accent);
+      letter-spacing: -0.02em;
+    }
+    .dist-unit {
+      font-size: 16px;
+      margin-left: 3px;
+      color: #fff;
+      font-weight: 700;
+    }
+    .err-readout {
+      margin-top: 3px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #d4d4d4;
+    }
+    .err-readout.warn {
+      color: #fca5a5;
+    }
+    .telemetry-chips {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .t-chip {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: #cfcfcf;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 6px;
+    }
+
+    /* Center Crosshair Reticle */
+    .reticle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 140px;
+      height: 140px;
+      z-index: 11;
+    }
+
+    /* Roll & Pitch Ladder */
+    .pitch-indicator {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 34px;
+      height: 140px;
+      background: rgba(0, 0, 0, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 2px;
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--text-muted);
+    }
+    .pitch-marker {
+      position: absolute;
+      left: -3px;
+      right: -3px;
+      height: 3px;
+      background: var(--accent);
+      border-radius: 2px;
+      top: 50%;
+      transition: top 0.08s linear;
+    }
+
+    /* Demo Slider & Live Activation Bar inside viewport bottom */
+    .hud-bottom-float {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 16;
+    }
+    .hud-bottom-float > * { pointer-events: auto; }
+
+    .demo-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(0, 0, 0, 0.8);
+      border: 1px solid var(--border-hi);
+      border-radius: 12px;
+      padding: 6px 10px;
+      backdrop-filter: blur(8px);
+    }
+    .demo-bar label {
+      font-size: 10px;
+      color: var(--accent);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .demo-bar input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+
+    .lock-save-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(12, 12, 12, 0.94);
+      border: 1px solid var(--accent);
+      border-radius: 12px;
+      padding: 8px 10px;
+    }
+    .lock-save-bar.show { display: flex; }
+
+    /* Bottom Control Dock */
+    .control-dock {
+      flex-shrink: 0;
+      background: var(--bg-card);
+      border-top: 1px solid var(--border);
+      padding: 10px 10px max(12px, env(safe-area-inset-bottom)) 10px;
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .dock-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .preset-scroll {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .preset-scroll::-webkit-scrollbar { display: none; }
+
+    .height-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .height-slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      height: 24px;
+    }
+    .step-btn {
+      width: 34px;
+      height: 30px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: #fff;
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .step-btn:active { background: #262626; }
+
+    .action-row {
+      display: grid;
+      grid-template-columns: auto auto 1fr;
+      gap: 7px;
+      align-items: stretch;
+    }
+    .btn-calib {
+      border: 1px solid var(--border-hi);
+      background: var(--bg-elev);
+      color: #fff;
+      border-radius: 12px;
+      padding: 11px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-calib:active { transform: scale(0.96); }
+    .btn-calib-reset {
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text-muted);
+      border-radius: 12px;
+      padding: 0 11px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-lock {
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #000;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn-lock.is-locked {
+      background: #1a1a1a;
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+    .btn-lock:active { transform: scale(0.97); }
+
+    /* ================================================================
+       MODE 2: REEL RETRIEVE COUNTER
+       ================================================================ */
+    .reel-panel {
+      overflow-y: auto;
+      padding: 12px 12px max(16px, env(safe-area-inset-bottom)) 12px;
+      gap: 10px;
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+    }
+    .card-title {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .reel-hero {
+      text-align: center;
+      padding: 16px 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+    }
+    .reel-dist {
+      font-family: var(--mono);
+      font-size: 48px;
+      font-weight: 800;
+      color: var(--accent);
+      line-height: 1.05;
+    }
+    .reel-sub {
+      margin-top: 6px;
+      font-family: var(--mono);
+      font-size: 13px;
+      color: #d4d4d4;
+    }
+
+    .tap-pad {
+      flex: 1;
+      min-height: 128px;
+      border: 2px solid var(--accent);
+      background: radial-gradient(circle at center, rgba(250, 204, 21, 0.14), rgba(12, 12, 12, 0.98) 72%);
+      border-radius: 20px;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      cursor: pointer;
+      transition: transform 0.08s, background 0.12s;
+    }
+    .tap-pad:active {
+      transform: scale(0.97);
+      background: rgba(250, 204, 21, 0.25);
+    }
+    .tap-pad-main {
+      font-size: 26px;
+      font-weight: 800;
+      color: var(--accent);
+    }
+    .tap-pad-sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .reel-quick-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 7px;
+    }
+    .reel-qbtn {
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: #fff;
+      border-radius: 12px;
+      padding: 12px 6px;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .reel-qbtn:active { background: #262626; }
+
+    /* ================================================================
+       MODE 3: CAST LOG & STATS
+       ================================================================ */
+    .log-panel {
+      overflow-y: auto;
+      padding: 12px 12px max(18px, env(safe-area-inset-bottom)) 12px;
+      gap: 10px;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 8px;
+      text-align: center;
+    }
+    .stat-label {
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+    .stat-val {
+      font-family: var(--mono);
+      font-size: 20px;
+      font-weight: 800;
+      color: #fff;
+    }
+    .stat-val.accent { color: var(--accent); }
+
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .log-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 11px 12px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .log-dist {
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--accent);
+      line-height: 1.1;
+    }
+    .mode-badge {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      border: 1px solid var(--border-hi);
+      color: #ddd;
+      background: var(--bg-elev);
+    }
+    .mode-badge.cam {
+      border-color: rgba(250, 204, 21, 0.5);
+      color: var(--accent);
+      background: var(--accent-dim);
+    }
+
+    /* ================================================================
+       MODALS & TOAST (No alert() / confirm())
+       ================================================================ */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(0, 0, 0, 0.8);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-box {
+      width: 100%;
+      max-width: 400px;
+      max-height: 86dvh;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hi);
+      border-radius: 18px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .modal-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #121212;
+    }
+    .modal-body {
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 13px;
+    }
+    .modal-foot {
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      background: #101010;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+    .text-input {
+      width: 100%;
+      background: #050505;
+      border: 1px solid var(--border-hi);
+      border-radius: 10px;
+      color: #fff;
+      padding: 9px 11px;
+      font-size: 13px;
+      outline: none;
+      user-select: text;
+    }
+    .text-input:focus { border-color: var(--accent); }
+
+    .chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+
+    #toast {
+      position: fixed;
+      left: 50%;
+      bottom: max(22px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 100;
+      background: #141414;
+      color: #fff;
+      border: 1px solid var(--accent);
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.85);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s;
+      max-width: 92vw;
+      text-align: center;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ============================================================
+         TOP HEADER
+         ============================================================ -->
+    <header class="top-header">
+      <div class="header-row">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span class="brand-name">CASTRANGE</span>
+          <span class="brand-ver">v1.0</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button id="startLiveBtn" type="button" class="pill pill-yellow" style="padding:5px 10px;font-size:11px;">
+            📷 カメラ＆センサー起動
+          </button>
+          <button id="helpBtn" type="button" class="icon-btn" aria-label="使い方">?</button>
+        </div>
+      </div>
+
+      <nav class="mode-tabs" role="tablist">
+        <button type="button" class="mode-tab active" data-mode="camera">カメラ測距</button>
+        <button type="button" class="mode-tab" data-mode="reel">巻取カウント</button>
+        <button type="button" class="mode-tab" data-mode="log">飛距離ログ</button>
+      </nav>
+    </header>
+
+    <!-- ============================================================
+         MAIN VIEWS
+         ============================================================ -->
+    <main class="main-area">
+      <!-- ==================== MODE 1: CAMERA HUD ==================== -->
+      <section id="view-camera" class="view-panel active">
+        <div id="viewportWrap" class="viewport-wrap">
+          <video id="cameraVideo" playsinline autoplay muted></video>
+          <canvas id="simCanvas"></canvas>
+
+          <!-- HUD Overlay -->
+          <div class="hud-overlay">
+            <!-- Top status + Digital zoom -->
+            <div class="hud-top-bar">
+              <div class="sensor-badge">
+                <span id="sensorDot" class="sensor-dot"></span>
+                <span id="sensorStateLabel">DEMO // SIM</span>
+              </div>
+              <div class="zoom-group" aria-label="デジタルズーム">
+                <button type="button" class="zoom-btn active" data-zoom="1">1x</button>
+                <button type="button" class="zoom-btn" data-zoom="2">2x</button>
+                <button type="button" class="zoom-btn" data-zoom="3">3x</button>
+              </div>
+            </div>
+
+            <!-- Distance & Telemetry Readout -->
+            <div id="telemetryBox" class="telemetry-box">
+              <div id="distReadout" class="dist-readout">---<span class="dist-unit">m</span></div>
+              <div id="errReadout" class="err-readout">誤差目安 --</div>
+              <div class="telemetry-chips">
+                <span class="t-chip">俯角 <b id="chipPitch">0.0°</b></span>
+                <span class="t-chip">高 <b id="chipHeight">2.5m</b></span>
+                <span class="t-chip">補正 <b id="chipOffset">0.0°</b></span>
+              </div>
+            </div>
+
+            <!-- Precision Yellow Crosshair SVG -->
+            <svg class="reticle" viewBox="0 0 140 140" aria-hidden="true">
+              <g id="rollGroup" transform="rotate(0 70 70)">
+                <circle cx="70" cy="70" r="34" fill="none" stroke="rgba(250,204,21,0.35)" stroke-width="1" stroke-dasharray="3 4" />
+                <line x1="70" y1="16" x2="70" y2="54" stroke="#facc15" stroke-width="1.6" />
+                <line x1="70" y1="86" x2="70" y2="124" stroke="#facc15" stroke-width="1.6" />
+                <line x1="16" y1="70" x2="54" y2="70" stroke="#facc15" stroke-width="1.6" />
+                <line x1="86" y1="70" x2="124" y2="70" stroke="#facc15" stroke-width="1.6" />
+                <!-- Subtle range ticks -->
+                <line x1="65" y1="42" x2="75" y2="42" stroke="rgba(250,204,21,0.75)" stroke-width="1" />
+                <line x1="65" y1="98" x2="75" y2="98" stroke="rgba(250,204,21,0.75)" stroke-width="1" />
+                <line x1="42" y1="65" x2="42" y2="75" stroke="rgba(250,204,21,0.75)" stroke-width="1" />
+                <line x1="98" y1="65" x2="98" y2="75" stroke="rgba(250,204,21,0.75)" stroke-width="1" />
+              </g>
+              <circle cx="70" cy="70" r="2.6" fill="#ffffff" stroke="#000000" stroke-width="1" />
+            </svg>
+
+            <!-- Pitch Ladder Bar -->
+            <div class="pitch-indicator" aria-hidden="true">
+              <span>0°</span>
+              <span>15°</span>
+              <span>30°</span>
+              <div id="pitchMarker" class="pitch-marker"></div>
+            </div>
+
+            <!-- Floating Demo Slider & Lock Save Bar -->
+            <div class="hud-bottom-float">
+              <div id="lockSaveBar" class="lock-save-bar">
+                <div style="min-width:0;">
+                  <div class="dot-label" style="font-size:9px;color:#facc15;">LOCKED DISTANCE</div>
+                  <div id="lockedSummary" class="mono" style="font-size:13px;font-weight:700;color:#fff;">-- m</div>
+                </div>
+                <button id="saveLockedBtn" type="button" class="pill pill-yellow" style="padding:8px 14px;font-size:12px;">
+                  ＋ ログに保存
+                </button>
+              </div>
+
+              <div id="demoBar" class="demo-bar">
+                <label for="demoPitchSlider">デモ傾きテスト</label>
+                <input id="demoPitchSlider" type="range" min="-5" max="45" step="0.1" value="4.2" />
+                <span id="demoPitchVal" class="mono" style="font-size:11px;width:42px;text-align:right;">4.2°</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Control Dock -->
+        <div class="control-dock">
+          <div class="dock-row">
+            <span class="dot-label" style="font-size:10px;color:var(--text-muted);">HEIGHT // 水面高</span>
+            <span id="heightDisplay" class="mono" style="font-size:13px;font-weight:800;color:var(--accent);">2.5 m</span>
+          </div>
+
+          <div class="preset-scroll">
+            <button type="button" class="pill height-preset" data-h="1.5">水際 1.5m</button>
+            <button type="button" class="pill height-preset active" data-h="2.5">護岸 2.5m</button>
+            <button type="button" class="pill height-preset" data-h="4.0">堤防 4.0m</button>
+            <button type="button" class="pill height-preset" data-h="6.0">高堤防 6.0m</button>
+          </div>
+
+          <div class="height-slider-row">
+            <button id="hMinusBtn" type="button" class="step-btn" aria-label="高さを0.1m下げる">−0.1</button>
+            <input id="heightSlider" type="range" min="0.5" max="15.0" step="0.1" value="2.5" />
+            <button id="hPlusBtn" type="button" class="step-btn" aria-label="高さを0.1m上げる">+0.1</button>
+          </div>
+
+          <div class="action-row">
+            <button id="calibrateBtn" type="button" class="btn-calib">水平 0° 補正</button>
+            <button id="resetCalibBtn" type="button" class="btn-calib-reset" title="補正リセット">↺</button>
+            <button id="lockMeasureBtn" type="button" class="btn-lock">🎯 計測ロック</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== MODE 2: REEL COUNTER ==================== -->
+      <section id="view-reel" class="view-panel reel-panel dot-bg">
+        <div class="reel-hero">
+          <div class="dot-label" style="font-size:10px;color:var(--text-muted);">NIGHT / LONG CAST // REEL RETRIEVE</div>
+          <div id="reelDistVal" class="reel-dist">0.0<span class="dist-unit">m</span></div>
+          <div class="reel-sub">
+            ハンドル <b id="reelTurnsVal" style="color:#fff;">0</b> 回転
+            <span style="color:var(--text-muted);">（<span id="reelFormulaLabel">82cm × 0回</span>）</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>RETRIEVE / 1回転巻取長</span>
+            <span id="cmDisplay" class="mono" style="color:var(--accent);font-weight:800;">82 cm</span>
+          </div>
+          <div class="preset-scroll" style="margin-bottom:8px;">
+            <button type="button" class="pill cm-preset" data-cm="75">75cm (ノーマル)</button>
+            <button type="button" class="pill cm-preset active" data-cm="82">82cm (HG)</button>
+            <button type="button" class="pill cm-preset" data-cm="89">89cm (XG)</button>
+            <button type="button" class="pill cm-preset" data-cm="99">99cm (大型)</button>
+          </div>
+          <div class="height-slider-row">
+            <button id="cmMinusBtn" type="button" class="step-btn">−1</button>
+            <input id="cmSlider" type="range" min="50" max="135" step="1" value="82" />
+            <button id="cmPlusBtn" type="button" class="step-btn">+1</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>SLACK COMP / 糸フケ補正</span>
+            <span id="slackDisplay" class="mono" style="color:#fff;">-5%</span>
+          </div>
+          <div class="preset-scroll">
+            <button type="button" class="pill slack-preset" data-slack="0">0% (なし)</button>
+            <button type="button" class="pill slack-preset active" data-slack="5">-5% (標準)</button>
+            <button type="button" class="pill slack-preset" data-slack="10">-10% (風あり)</button>
+            <button type="button" class="pill slack-preset" data-slack="15">-15% (強風・遠投)</button>
+          </div>
+        </div>
+
+        <button id="tapPlusOne" type="button" class="tap-pad">
+          <span class="tap-pad-main">+1 回転</span>
+          <span class="tap-pad-sub">TAP ANYWHERE TO COUNT</span>
+        </button>
+
+        <div class="reel-quick-grid">
+          <button id="reelPlus5" type="button" class="reel-qbtn">+5</button>
+          <button id="reelPlus10" type="button" class="reel-qbtn">+10</button>
+          <button id="reelMinus1" type="button" class="reel-qbtn">-1</button>
+          <button id="reelReset" type="button" class="reel-qbtn" style="color:#fca5a5;">リセット</button>
+        </div>
+
+        <button id="saveReelBtn" type="button" class="btn-lock" style="width:100%;">
+          ＋ この飛距離をログに保存
+        </button>
+      </section>
+
+      <!-- ==================== MODE 3: CAST LOG ==================== -->
+      <section id="view-log" class="view-panel log-panel dot-bg">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">自己ベスト (MAX)</div>
+            <div id="statMax" class="stat-val accent">--</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">平均飛距離 (AVG)</div>
+            <div id="statAvg" class="stat-val">--</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">記録数 (COUNT)</div>
+            <div id="statCount" class="stat-val">0</div>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+          <div style="display:flex;gap:6px;">
+            <button id="copyCsvBtn" type="button" class="pill">📋 CSVコピー</button>
+            <button id="exportJsonBtn" type="button" class="pill">⬇ JSON保存</button>
+          </div>
+          <button id="clearAllLogsBtn" type="button" class="pill pill-danger">🗑 全消去</button>
+        </div>
+
+        <div id="logList" class="log-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ============================================================
+       MODAL 1: SAVE CAST LOG
+       ============================================================ -->
+  <div id="saveModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span class="dot-label" style="font-size:12px;font-weight:800;color:var(--accent);">SAVE CAST // 飛距離を保存</span>
+        <button type="button" class="icon-btn" data-close-modal="saveModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label class="field-label" for="saveDistInput">飛距離 (m)</label>
+          <input id="saveDistInput" type="number" step="0.1" class="text-input mono" style="font-size:20px;font-weight:800;color:var(--accent);" />
+        </div>
+        <div>
+          <label class="field-label" for="saveLureInput">ルアー名・重さ</label>
+          <input id="saveLureInput" type="text" placeholder="例: バイブレーション 20g" class="text-input" />
+          <div class="chip-wrap">
+            <button type="button" class="pill lure-chip" data-val="バイブ 20g">バイブ 20g</button>
+            <button type="button" class="pill lure-chip" data-val="シンペン 15g">シンペン 15g</button>
+            <button type="button" class="pill lure-chip" data-val="ミノー 12g">ミノー 12g</button>
+            <button type="button" class="pill lure-chip" data-val="ワーム 7g">ワーム 7g</button>
+            <button type="button" class="pill lure-chip" data-val="メタルジグ 30g">メタルジグ 30g</button>
+          </div>
+        </div>
+        <div>
+          <label class="field-label" for="saveNoteInput">風向き・メモ</label>
+          <input id="saveNoteInput" type="text" placeholder="例: 追い風 / PE0.8号" class="text-input" />
+          <div class="chip-wrap">
+            <button type="button" class="pill wind-chip" data-val="追い風">追い風</button>
+            <button type="button" class="pill wind-chip" data-val="向かい風">向かい風</button>
+            <button type="button" class="pill wind-chip" data-val="横風">横風</button>
+            <button type="button" class="pill wind-chip" data-val="無風">無風</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="pill" style="flex:1;padding:11px;" data-close-modal="saveModal">キャンセル</button>
+        <button id="confirmSaveLogBtn" type="button" class="pill pill-yellow" style="flex:2;padding:11px;font-size:13px;">ログに保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       MODAL 2: CONFIRM CLEAR ALL (No window.confirm)
+       ============================================================ -->
+  <div id="clearModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:340px;">
+      <div class="modal-head">
+        <span class="dot-label" style="font-size:12px;color:#fca5a5;">CONFIRM // 全消去</span>
+        <button type="button" class="icon-btn" data-close-modal="clearModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0;line-height:1.6;color:#ddd;">保存されているすべての飛距離ログを削除します。この操作は元に戻せません。</p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="pill" style="flex:1;padding:10px;" data-close-modal="clearModal">キャンセル</button>
+        <button id="confirmClearAllBtn" type="button" class="pill pill-danger" style="flex:1;padding:10px;">すべて削除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       MODAL 3: HELP & ACCURACY TIPS
+       ============================================================ -->
+  <div id="helpModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span class="dot-label" style="font-size:12px;color:var(--accent);">GUIDE // 使い方と精度のコツ</span>
+        <button type="button" class="icon-btn" data-close-modal="helpModal">✕</button>
+      </div>
+      <div class="modal-body" style="line-height:1.65;color:#ddd;">
+        <div>
+          <div style="color:var(--accent);font-weight:800;margin-bottom:4px;">カメラ測距 3ステップ</div>
+          <ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;">
+            <li><b>水面高 (H) を設定</b>：足場の高さ＋スマホを構える目線の高さを入力します。</li>
+            <li><b>水平 0° 補正</b>：水平線（または遠くの対岸の水際）に中央の照準を合わせて「水平 0° 補正」をタップします。</li>
+            <li><b>計測ロック</b>：ルアーの着水波紋に照準を合わせて「🎯 計測ロック」を押すと飛距離が確定します。</li>
+          </ol>
+        </div>
+        <div style="border-top:1px solid var(--border);padding-top:10px;">
+          <div style="color:#fff;font-weight:800;margin-bottom:4px;">精度を上げるポイント</div>
+          <ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:#b5b5b5;">
+            <li>足場が高い堤防（3m〜6m）ほど角度差が大きく出て高精度になります。</li>
+            <li>俯角が <b>2°未満</b> の超遠投では±0.5°のズレでも誤差が大きくなるため、<b>「巻取カウント」モード</b>の併用をおすすめします。</li>
+            <li>プレビューやPC画面では、画面下の「デモ傾きテスト」スライダーまたは画面の縦ドラッグで動作を確認できます。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="pill pill-yellow" style="width:100%;padding:10px;" data-close-modal="helpModal">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast"></div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    /* ================================================================
+       1. SAFE STORAGE & HELPERS
+       ================================================================ */
+    const memStore = new Map();
+    const safeStorage = {
+      get(key) {
+        try {
+          if (window.localStorage) {
+            const v = window.localStorage.getItem(key);
+            if (v !== null) return v;
+          }
+        } catch (e) {}
+        return memStore.has(key) ? memStore.get(key) : null;
+      },
+      set(key, val) {
+        const s = String(val);
+        memStore.set(key, s);
+        try {
+          if (window.localStorage) window.localStorage.setItem(key, s);
+        } catch (e) {}
+      }
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[c]);
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = $('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    }
+
+    /* ================================================================
+       2. APPLICATION STATE
+       ================================================================ */
+    const K_LOGS = 'castrange_v1_logs';
+    const K_PREFS = 'castrange_v1_prefs';
+
+    let prefs = { height: 2.5, cmPerTurn: 82, slackPct: 5 };
+    try {
+      const savedPrefs = JSON.parse(safeStorage.get(K_PREFS) || 'null');
+      if (savedPrefs) prefs = Object.assign(prefs, savedPrefs);
+    } catch (e) {}
+
+    let logs = [];
+    try {
+      const savedLogs = JSON.parse(safeStorage.get(K_LOGS) || '[]');
+      if (Array.isArray(savedLogs)) logs = savedLogs;
+    } catch (e) {}
+
+    // Camera / Gyro State
+    let liveCameraActive = false;
+    let liveGyroActive = false;
+    let rawPitchDeg = 4.2;       // Depression angle below horizon (positive = looking down)
+    let smoothPitchDeg = 4.2;    // Low-pass filtered pitch
+    let smoothRollDeg = 0;       // Roll tilt
+    let calibOffsetDeg = 0.0;    // Horizon 0° calibration offset
+    let zoomLevel = 1;
+    let isLocked = false;
+    let lockedSnapshot = null;
+
+    // Reel Counter State
+    let reelTurns = 0;
+
+    // Pending save context
+    let pendingSaveMeta = null;
+
+    function persistPrefs() { safeStorage.set(K_PREFS, JSON.stringify(prefs)); }
+    function persistLogs() { safeStorage.set(K_LOGS, JSON.stringify(logs)); }
+
+    /* ================================================================
+       3. TRIGONOMETRY & HUD UPDATE
+       ================================================================ */
+    function computeDistance(heightM, deg) {
+      if (!Number.isFinite(deg) || deg <= 0.3) return null;
+      const rad = deg * Math.PI / 180;
+      return heightM / Math.tan(rad);
+    }
+
+    function computeErrorMargin(heightM, deg) {
+      if (!Number.isFinite(deg) || deg <= 0.8) return null;
+      const dLow = computeDistance(heightM, deg + 0.5);
+      const dHigh = computeDistance(heightM, Math.max(0.35, deg - 0.5));
+      if (dLow === null || dHigh === null) return null;
+      return (dHigh - dLow) / 2;
+    }
+
+    function getEffectivePitch() {
+      return smoothPitchDeg - calibOffsetDeg;
+    }
+
+    function updateCameraHUD() {
+      const theta = isLocked && lockedSnapshot ? lockedSnapshot.theta : getEffectivePitch();
+      const H = isLocked && lockedSnapshot ? lockedSnapshot.height : prefs.height;
+      const dist = computeDistance(H, theta);
+      const errM = computeErrorMargin(H, theta);
+
+      const distEl = $('distReadout');
+      const errEl = $('errReadout');
+
+      if (dist === null) {
+        distEl.innerHTML = '---<span class="dist-unit">m</span>';
+        errEl.textContent = '水平以上（水面へ下向きに照準）';
+        errEl.classList.add('warn');
+      } else if (dist > 300) {
+        distEl.innerHTML = '300+<span class="dist-unit">m</span>';
+        errEl.textContent = '俯角が小さすぎます（巻取モード推奨）';
+        errEl.classList.add('warn');
+      } else {
+        distEl.innerHTML = dist.toFixed(1) + '<span class="dist-unit">m</span>';
+        if (errM !== null) {
+          const isWarn = theta < 2.0;
+          errEl.textContent = '誤差目安 ±' + errM.toFixed(1) + 'm' + (isWarn ? '（俯角浅・注意）' : '');
+          errEl.classList.toggle('warn', isWarn);
+        } else {
+          errEl.textContent = '誤差目安 大（俯角2°未満）';
+          errEl.classList.add('warn');
+        }
+      }
+
+      $('chipPitch').textContent = theta.toFixed(1) + '°';
+      $('chipHeight').textContent = H.toFixed(1) + 'm';
+      $('chipOffset').textContent = (calibOffsetDeg >= 0 ? '+' : '') + calibOffsetDeg.toFixed(1) + '°';
+
+      // Pitch ladder marker (0° at top 6%, 30° at bottom 94%)
+      const pct = Math.max(6, Math.min(94, 6 + (Math.max(0, Math.min(30, theta)) / 30) * 88));
+      $('pitchMarker').style.top = pct + '%';
+
+      // Roll reticle rotation (clamped ±25°)
+      const roll = Math.max(-25, Math.min(25, smoothRollDeg));
+      const rg = $('rollGroup');
+      if (rg) rg.setAttribute('transform', 'rotate(' + (-roll).toFixed(1) + ' 70 70)');
+    }
+
+    /* ================================================================
+       4. SIMULATED WATER / HORIZON CANVAS (FALLBACK & DEMO MODE)
+       ================================================================ */
+    const simCanvas = $('simCanvas');
+    const simCtx = simCanvas.getContext('2d');
+
+    function resizeSimCanvas() {
+      const wrap = $('viewportWrap');
+      if (!wrap) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      simCanvas.width = Math.max(300, wrap.clientWidth) * dpr;
+      simCanvas.height = Math.max(300, wrap.clientHeight) * dpr;
+      simCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function drawSimFrame(timeMs) {
+      if (!liveCameraActive) {
+        const wrap = $('viewportWrap');
+        const w = wrap.clientWidth || 360;
+        const h = wrap.clientHeight || 480;
+        const theta = getEffectivePitch();
+
+        // Horizon shifts upward as user pitches downward
+        const horizonY = h * 0.5 - (theta * (h * 0.024));
+
+        // Sky
+        simCtx.fillStyle = '#050608';
+        simCtx.fillRect(0, 0, w, h);
+
+        // Water plane below horizon
+        if (horizonY < h) {
+          const waterGrad = simCtx.createLinearGradient(0, Math.max(0, horizonY), 0, h);
+          waterGrad.addColorStop(0, '#0c1118');
+          waterGrad.addColorStop(1, '#040609');
+          simCtx.fillStyle = waterGrad;
+          simCtx.fillRect(0, Math.max(0, horizonY), w, h - Math.max(0, horizonY));
+
+          // Perspective distance grid lines on water
+          simCtx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+          simCtx.lineWidth = 1;
+          for (let i = 1; i <= 10; i++) {
+            const t = Math.pow(i / 10, 2);
+            const y = horizonY + t * (h - horizonY + 120);
+            if (y >= 0 && y <= h) {
+              simCtx.beginPath();
+              simCtx.moveTo(0, y);
+              simCtx.lineTo(w, y);
+              simCtx.stroke();
+            }
+          }
+
+          // Radiating perspective lines
+          for (let k = -4; k <= 4; k++) {
+            simCtx.beginPath();
+            simCtx.moveTo(w / 2 + k * 28, Math.max(-40, horizonY));
+            simCtx.lineTo(w / 2 + k * 140, h + 40);
+            simCtx.stroke();
+          }
+
+          // Animated simulated lure splash ripple at center when aimed at water
+          if (theta > 0.8) {
+            const pulse = (timeMs * 0.0012) % 1;
+            simCtx.strokeStyle = 'rgba(250, 204, 21, ' + (0.45 * (1 - pulse)).toFixed(2) + ')';
+            simCtx.lineWidth = 1.5;
+            simCtx.beginPath();
+            simCtx.ellipse(w / 2, h / 2, 10 + pulse * 36, 4 + pulse * 12, 0, 0, Math.PI * 2);
+            simCtx.stroke();
+          }
+        }
+
+        // Horizon Line
+        if (horizonY >= -20 && horizonY <= h + 20) {
+          simCtx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+          simCtx.setLineDash([6, 6]);
+          simCtx.lineWidth = 1.2;
+          simCtx.beginPath();
+          simCtx.moveTo(0, horizonY);
+          simCtx.lineTo(w, horizonY);
+          simCtx.stroke();
+          simCtx.setLineDash([]);
+
+          simCtx.fillStyle = 'rgba(250, 204, 21, 0.8)';
+          simCtx.font = '10px monospace';
+          simCtx.fillText('HORIZON 0°', 12, horizonY - 6);
+        }
+      }
+
+      // Smooth low-pass filter on pitch
+      smoothPitchDeg += (rawPitchDeg - smoothPitchDeg) * 0.22;
+      updateCameraHUD();
+      requestAnimationFrame(drawSimFrame);
+    }
+
+    // Touch / mouse vertical drag on viewport for easy demo pitching
+    let dragActive = false, dragStartY = 0, dragStartPitch = 0;
+    const vp = $('viewportWrap');
+    vp.addEventListener('pointerdown', (e) => {
+      if (liveGyroActive || e.target.closest('button, input')) return;
+      dragActive = true;
+      dragStartY = e.clientY;
+      dragStartPitch = rawPitchDeg;
+    });
+    vp.addEventListener('pointermove', (e) => {
+      if (!dragActive || liveGyroActive) return;
+      const dy = e.clientY - dragStartY;
+      rawPitchDeg = Math.max(-5, Math.min(45, dragStartPitch + dy * 0.12));
+      $('demoPitchSlider').value = rawPitchDeg.toFixed(1);
+      $('demoPitchVal').textContent = rawPitchDeg.toFixed(1) + '°';
+    });
+    vp.addEventListener('pointerup', () => { dragActive = false; });
+    vp.addEventListener('pointercancel', () => { dragActive = false; });
+
+    /* ================================================================
+       5. CAMERA & GYROSCOPE ACTIVATION (USER GESTURE)
+       ================================================================ */
+    function handleOrientation(ev) {
+      if (typeof ev.beta !== 'number') return;
+      liveGyroActive = true;
+      // Portrait upright: beta = 90° is horizontal (0° depression), beta < 90° is looking down
+      const depression = 90 - ev.beta;
+      rawPitchDeg = Math.max(-30, Math.min(80, depression));
+      if (typeof ev.gamma === 'number') {
+        smoothRollDeg += (ev.gamma - smoothRollDeg) * 0.2;
+      }
+      $('demoBar').style.display = 'none';
+      $('sensorDot').classList.add('live');
+      $('sensorStateLabel').textContent = liveCameraActive ? 'LIVE // CAM+GYRO' : 'LIVE // GYRO';
+    }
+
+    async function activateCameraAndSensors() {
+      let camOk = false;
+      let gyroOk = false;
+
+      // 1. iOS DeviceOrientation Permission (must be called directly in click handler)
+      try {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm === 'granted') {
+            window.addEventListener('deviceorientation', handleOrientation);
+            gyroOk = true;
+          }
+        } else if (typeof DeviceOrientationEvent !== 'undefined') {
+          window.addEventListener('deviceorientation', handleOrientation);
+          gyroOk = true;
+        }
+      } catch (e) {}
+
+      // 2. Rear Camera Stream
+      try {
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false
+          });
+          const video = $('cameraVideo');
+          video.srcObject = stream;
+          await video.play();
+          video.classList.add('live');
+          liveCameraActive = true;
+          camOk = true;
+        }
+      } catch (e) {
+        camOk = false;
+      }
+
+      if (camOk) {
+        $('sensorDot').classList.add('live');
+        $('sensorStateLabel').textContent = liveGyroActive ? 'LIVE // CAM+GYRO' : 'LIVE // CAM ONLY';
+        $('startLiveBtn').textContent = '● LIVE稼働中';
+        showToast('カメラを起動しました');
+      } else if (gyroOk) {
+        showToast('カメラ未検出のためデモ背景＋センサーで動作します');
+      } else {
+        showToast('カメラ・センサー非対応環境のためデモモードで動作します');
+      }
+    }
+
+    /* ================================================================
+       6. HEIGHT, ZOOM, CALIBRATE & LOCK CONTROLS
+       ================================================================ */
+    function setHeight(val) {
+      prefs.height = Math.max(0.5, Math.min(15.0, Math.round(val * 10) / 10));
+      $('heightSlider').value = prefs.height.toFixed(1);
+      $('heightDisplay').textContent = prefs.height.toFixed(1) + ' m';
+      document.querySelectorAll('.height-preset').forEach((b) => {
+        b.classList.toggle('active', Math.abs(parseFloat(b.dataset.h) - prefs.height) < 0.05);
+      });
+      persistPrefs();
+      updateCameraHUD();
+    }
+
+    function setZoom(z) {
+      zoomLevel = z;
+      const tf = 'scale(' + z + ')';
+      $('cameraVideo').style.transform = tf;
+      $('simCanvas').style.transform = tf;
+      document.querySelectorAll('.zoom-btn').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.zoom) === z);
+      });
+    }
+
+    function toggleLock() {
+      if (!isLocked) {
+        const theta = getEffectivePitch();
+        const dist = computeDistance(prefs.height, theta);
+        if (dist === null) {
+          showToast('照準を水平線より下の水面に向けてください');
+          return;
+        }
+        isLocked = true;
+        lockedSnapshot = { dist: dist, theta: theta, height: prefs.height };
+        $('telemetryBox').classList.add('locked');
+        $('lockMeasureBtn').classList.add('is-locked');
+        $('lockMeasureBtn').textContent = '🔓 ロック解除';
+        $('lockedSummary').textContent = dist.toFixed(1) + ' m（俯角 ' + theta.toFixed(1) + '° / 高 ' + prefs.height.toFixed(1) + 'm）';
+        $('lockSaveBar').classList.add('show');
+      } else {
+        isLocked = false;
+        lockedSnapshot = null;
+        $('telemetryBox').classList.remove('locked');
+        $('lockMeasureBtn').classList.remove('is-locked');
+        $('lockMeasureBtn').textContent = '🎯 計測ロック';
+        $('lockSaveBar').classList.remove('show');
+      }
+      updateCameraHUD();
+    }
+
+    /* ================================================================
+       7. MODE 2: REEL RETRIEVE COUNTER
+       ================================================================ */
+    function calcReelDistance() {
+      const rawM = (reelTurns * prefs.cmPerTurn) / 100;
+      return rawM * (1 - prefs.slackPct / 100);
+    }
+
+    function updateReelUI() {
+      const d = calcReelDistance();
+      $('reelDistVal').innerHTML = d.toFixed(1) + '<span class="dist-unit">m</span>';
+      $('reelTurnsVal').textContent = String(reelTurns);
+      $('cmDisplay').textContent = prefs.cmPerTurn + ' cm';
+      $('cmSlider').value = String(prefs.cmPerTurn);
+      $('slackDisplay').textContent = prefs.slackPct === 0 ? '0%' : '-' + prefs.slackPct + '%';
+      $('reelFormulaLabel').textContent = prefs.cmPerTurn + 'cm × ' + reelTurns + '回' + (prefs.slackPct ? ' (-' + prefs.slackPct + '%)' : '');
+
+      document.querySelectorAll('.cm-preset').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.cm) === prefs.cmPerTurn);
+      });
+      document.querySelectorAll('.slack-preset').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.slack) === prefs.slackPct);
+      });
+    }
+
+    /* ================================================================
+       8. MODE 3: CAST LOG & STATS
+       ================================================================ */
+    function openSaveModal(distM, mode, detailText) {
+      pendingSaveMeta = { mode: mode, detail: detailText };
+      $('saveDistInput').value = distM.toFixed(1);
+      $('saveLureInput').value = '';
+      $('saveNoteInput').value = '';
+      $('saveModal').classList.add('open');
+    }
+
+    function renderLogs() {
+      const count = logs.length;
+      $('statCount').textContent = String(count);
+      if (count === 0) {
+        $('statMax').textContent = '--';
+        $('statAvg').textContent = '--';
+        $('logList').innerHTML = '<div class="card" style="text-align:center;color:var(--text-muted);padding:26px 12px;">まだ飛距離ログがありません。<br/>カメラ測距または巻取カウントから記録してください。</div>';
+        return;
+      }
+
+      const dists = logs.map((x) => Number(x.dist) || 0);
+      const maxD = Math.max.apply(null, dists);
+      const avgD = dists.reduce((a, b) => a + b, 0) / count;
+      $('statMax').textContent = maxD.toFixed(1) + 'm';
+      $('statAvg').textContent = avgD.toFixed(1) + 'm';
+
+      $('logList').innerHTML = logs.map((item) => {
+        const isCam = item.mode === 'CAMERA';
+        return (
+          '<div class="log-item">' +
+            '<div style="min-width:0;flex:1;">' +
+              '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">' +
+                '<span class="log-dist">' + Number(item.dist).toFixed(1) + '<span style="font-size:12px;color:#fff;margin-left:2px;">m</span></span>' +
+                '<span class="mode-badge ' + (isCam ? 'cam' : '') + '">' + esc(item.mode) + '</span>' +
+              '</div>' +
+              '<div style="font-size:13px;font-weight:700;color:#fff;margin-bottom:2px;">' + esc(item.lure || 'ルアー未指定') + '</div>' +
+              '<div class="mono" style="font-size:10px;color:var(--text-muted);">' + esc(item.date) + ' // ' + esc(item.detail || '') + '</div>' +
+              (item.note ? '<div style="font-size:11px;color:#cfcfcf;margin-top:4px;">💬 ' + esc(item.note) + '</div>' : '') +
+            '</div>' +
+            '<button type="button" class="icon-btn del-log-btn" data-id="' + esc(item.id) + '" aria-label="削除" style="flex-shrink:0;color:#fca5a5;">✕</button>' +
+          '</div>'
+        );
+      }).join('');
+
+      document.querySelectorAll('.del-log-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.id;
+          logs = logs.filter((x) => x.id !== id);
+          persistLogs();
+          renderLogs();
+          showToast('ログを削除しました');
+        });
+      });
+    }
+
+    function copyCsvSummary() {
+      if (!logs.length) { showToast('コピーするログがありません'); return; }
+      const header = '日時,飛距離(m),モード,ルアー,詳細,メモ';
+      const rows = logs.map((x) => [x.date, x.dist, x.mode, x.lure, x.detail, x.note].map((v) => '"' + String(v || '').replace(/"/g, '""') + '"').join(','));
+      const text = [header].concat(rows).join('\n');
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('CSVをクリップボードにコピーしました');
+      } catch (e) {
+        showToast('コピーに失敗しました');
+      }
+      document.body.removeChild(ta);
+    }
+
+    /* ================================================================
+       9. EVENT WIRING & BOOT
+       ================================================================ */
+    function bindEvents() {
+      // Mode Switcher
+      document.querySelectorAll('.mode-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const mode = tab.dataset.mode;
+          document.querySelectorAll('.mode-tab').forEach((t) => t.classList.toggle('active', t === tab));
+          document.querySelectorAll('.view-panel').forEach((p) => p.classList.toggle('active', p.id === 'view-' + mode));
+          if (mode === 'camera') setTimeout(resizeSimCanvas, 50);
+          if (mode === 'log') renderLogs();
+        });
+      });
+
+      // Live Camera & Sensors
+      $('startLiveBtn').addEventListener('click', activateCameraAndSensors);
+
+      // Zoom
+      document.querySelectorAll('.zoom-btn').forEach((b) => {
+        b.addEventListener('click', () => setZoom(Number(b.dataset.zoom)));
+      });
+
+      // Demo Pitch Slider
+      $('demoPitchSlider').addEventListener('input', (e) => {
+        rawPitchDeg = parseFloat(e.target.value);
+        $('demoPitchVal').textContent = rawPitchDeg.toFixed(1) + '°';
+      });
+
+      // Height Controls
+      document.querySelectorAll('.height-preset').forEach((b) => {
+        b.addEventListener('click', () => setHeight(parseFloat(b.dataset.h)));
+      });
+      $('heightSlider').addEventListener('input', (e) => setHeight(parseFloat(e.target.value)));
+      $('hMinusBtn').addEventListener('click', () => setHeight(prefs.height - 0.1));
+      $('hPlusBtn').addEventListener('click', () => setHeight(prefs.height + 0.1));
+
+      // Horizon Calibration
+      $('calibrateBtn').addEventListener('click', () => {
+        calibOffsetDeg = smoothPitchDeg;
+        showToast('水平 0° を補正しました（' + calibOffsetDeg.toFixed(1) + '°）');
+        updateCameraHUD();
+      });
+      $('resetCalibBtn').addEventListener('click', () => {
+        calibOffsetDeg = 0.0;
+        showToast('水平補正をリセットしました');
+        updateCameraHUD();
+      });
+
+      // Lock & Save from Camera
+      $('lockMeasureBtn').addEventListener('click', toggleLock);
+      $('saveLockedBtn').addEventListener('click', () => {
+        if (!lockedSnapshot) return;
+        openSaveModal(
+          lockedSnapshot.dist,
+          'CAMERA',
+          '俯角 ' + lockedSnapshot.theta.toFixed(1) + '° / 高 ' + lockedSnapshot.height.toFixed(1) + 'm'
+        );
+      });
+
+      // Reel Counter Controls
+      document.querySelectorAll('.cm-preset').forEach((b) => {
+        b.addEventListener('click', () => {
+          prefs.cmPerTurn = Number(b.dataset.cm);
+          persistPrefs();
+          updateReelUI();
+        });
+      });
+      $('cmSlider').addEventListener('input', (e) => {
+        prefs.cmPerTurn = Number(e.target.value);
+        persistPrefs();
+        updateReelUI();
+      });
+      $('cmMinusBtn').addEventListener('click', () => {
+        prefs.cmPerTurn = Math.max(50, prefs.cmPerTurn - 1);
+        persistPrefs();
+        updateReelUI();
+      });
+      $('cmPlusBtn').addEventListener('click', () => {
+        prefs.cmPerTurn = Math.min(135, prefs.cmPerTurn + 1);
+        persistPrefs();
+        updateReelUI();
+      });
+
+      document.querySelectorAll('.slack-preset').forEach((b) => {
+        b.addEventListener('click', () => {
+          prefs.slackPct = Number(b.dataset.slack);
+          persistPrefs();
+          updateReelUI();
+        });
+      });
+
+      $('tapPlusOne').addEventListener('click', () => { reelTurns += 1; updateReelUI(); });
+      $('reelPlus5').addEventListener('click', () => { reelTurns += 5; updateReelUI(); });
+      $('reelPlus10').addEventListener('click', () => { reelTurns += 10; updateReelUI(); });
+      $('reelMinus1').addEventListener('click', () => { reelTurns = Math.max(0, reelTurns - 1); updateReelUI(); });
+      $('reelReset').addEventListener('click', () => { reelTurns = 0; updateReelUI(); showToast('カウントをリセットしました'); });
+
+      $('saveReelBtn').addEventListener('click', () => {
+        const d = calcReelDistance();
+        if (d <= 0) { showToast('回転数をカウントしてから保存してください'); return; }
+        openSaveModal(d, 'REEL', prefs.cmPerTurn + 'cm × ' + reelTurns + '回 (補正-' + prefs.slackPct + '%)');
+      });
+
+      // Save Modal
+      document.querySelectorAll('.lure-chip').forEach((b) => {
+        b.addEventListener('click', () => { $('saveLureInput').value = b.dataset.val; });
+      });
+      document.querySelectorAll('.wind-chip').forEach((b) => {
+        b.addEventListener('click', () => {
+          const inp = $('saveNoteInput');
+          inp.value = inp.value ? inp.value + ' ' + b.dataset.val : b.dataset.val;
+        });
+      });
+      $('confirmSaveLogBtn').addEventListener('click', () => {
+        const distVal = parseFloat($('saveDistInput').value);
+        if (!Number.isFinite(distVal) || distVal <= 0) {
+          showToast('有効な飛距離を入力してください');
+          return;
+        }
+        const now = new Date();
+        const pad = (n) => (n < 10 ? '0' : '') + n;
+        const dateStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+        logs.unshift({
+          id: 'log_' + Date.now(),
+          dist: Math.round(distVal * 10) / 10,
+          mode: pendingSaveMeta ? pendingSaveMeta.mode : 'CAMERA',
+          detail: pendingSaveMeta ? pendingSaveMeta.detail : '',
+          lure: $('saveLureInput').value.trim() || 'ルアー未指定',
+          note: $('saveNoteInput').value.trim(),
+          date: dateStr
+        });
+        persistLogs();
+        $('saveModal').classList.remove('open');
+        if (isLocked) toggleLock();
+        renderLogs();
+        showToast('✓ 飛距離ログを保存しました');
+      });
+
+      // Log Actions
+      $('copyCsvBtn').addEventListener('click', copyCsvSummary);
+      $('exportJsonBtn').addEventListener('click', () => {
+        if (!logs.length) { showToast('書き出すログがありません'); return; }
+        const blob = new Blob([JSON.stringify(logs, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'castrange_logs.json';
+        a.click();
+        showToast('JSONファイルを書き出しました');
+      });
+      $('clearAllLogsBtn').addEventListener('click', () => {
+        if (!logs.length) { showToast('削除するログがありません'); return; }
+        $('clearModal').classList.add('open');
+      });
+      $('confirmClearAllBtn').addEventListener('click', () => {
+        logs = [];
+        persistLogs();
+        $('clearModal').classList.remove('open');
+        renderLogs();
+        showToast('すべてのログを削除しました');
+      });
+
+      // Help & Modal Closing
+      $('helpBtn').addEventListener('click', () => $('helpModal').classList.add('open'));
+      document.querySelectorAll('[data-close-modal]').forEach((b) => {
+        b.addEventListener('click', () => $(b.dataset.closeModal).classList.remove('open'));
+      });
+      document.querySelectorAll('.modal-backdrop').forEach((bg) => {
+        bg.addEventListener('click', (e) => {
+          if (e.target === bg) bg.classList.remove('open');
+        });
+      });
+
+      window.addEventListener('resize', resizeSimCanvas);
+    }
+
+    function init() {
+      bindEvents();
+      setHeight(prefs.height);
+      updateReelUI();
+      renderLogs();
+      resizeSimCanvas();
+      requestAnimationFrame(drawSimFrame);
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+  })();
+  </script>
+</body>
+</html>
